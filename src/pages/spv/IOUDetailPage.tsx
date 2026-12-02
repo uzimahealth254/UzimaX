@@ -16,13 +16,13 @@ import { DocumentLinks, InstallmentTable, LineItems, PaymentsTable, RegistryPdfB
 import { toast } from 'sonner';
 
 const OFFER_ELIGIBLE = new Set([
-  'listed', 'verified', 'offer_received',
+  'listed', 'verified', 'awaiting_opt_in', 'awaiting_buyer_verification', 'offer_received',
 ]);
 
 export default function IOUDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { invoices, assignments, optIns, escrowLegs, consents, makeOffer, requestConsent, releaseEscrow } = useData();
+  const { invoices, assignments, optIns, escrowLegs, consents, makeOffer, requestConsent, releaseEscrow, refetchAll } = useData();
   const actor = useActor();
   const [discountRate, setDiscountRate] = useState('5');
   const [agreed, setAgreed] = useState(false);
@@ -384,6 +384,8 @@ export default function IOUDetailPage() {
                         toast.success('Purchase payment released — receipt on Payments / Documents; AfyaX notified');
                       } catch (err: any) {
                         toast.error(err?.response?.data?.message || err?.message || 'Disbursement failed');
+                        // Refresh so a partial server-side release is not still shown as pending.
+                        try { await refetchAll?.(); } catch { /* ignore */ }
                       } finally {
                         setDisburseBusy(false);
                       }

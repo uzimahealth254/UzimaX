@@ -32,9 +32,10 @@ export default function OffersPage() {
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<TabId>('available');
 
-  // Bid desk only — supplier has not yet sold / opted in. Opted-in paper lives in Escrow / Assignments.
+  // Bid desk — match Registry "Open to offer" (Path A awaiting_opt_in + Path B awaiting_buyer_verification).
+  // Paper already opted-in / assigned lives in Escrow / Assignments, not here.
   const available = invoices.filter(inv =>
-    ['listed', 'verified', 'offer_received'].includes(inv.status),
+    ['listed', 'verified', 'awaiting_opt_in', 'awaiting_buyer_verification', 'offer_received'].includes(inv.status),
   );
   const pendingOffers = offers.filter(o => o.status === 'pending');
   const acceptedOffers = offers.filter(o => o.status === 'accepted');

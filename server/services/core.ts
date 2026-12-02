@@ -932,21 +932,35 @@ export async function releaseEscrowLeg(legId: string, actorId?: string) {
 
   const [leg] = await db.select().from(s.escrowLegs).where(eq(s.escrowLegs.id, legId)).limit(1);
   if (!leg) throw new AppError(404, 'not_found', 'Escrow leg not found');
-  if (leg.status !== 'pending') throw new AppError(400, 'invalid_state', 'Leg not pending');
   if (!leg.legType.includes('disbursement')) {
     throw new AppError(400, 'invalid_leg', 'Not a disbursement leg');
   }
 
-  await db.update(s.escrowLegs).set({ status: 'released', executedAt: new Date() }).where(eq(s.escrowLegs.id, legId));
+  // Allow resume when a prior attempt marked the leg released but settlement did not finish.
+  let resume = false;
+  if (leg.status === 'released' && leg.legType === 'disbursement_to_supplier') {
+    const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.id, leg.assignmentId)).limit(1);
+    if (asgn && asgn.status !== 'active') {
+      resume = true;
+    } else {
+      throw new AppError(400, 'invalid_state', 'Leg not pending');
+    }
+  } else if (leg.status !== 'pending') {
+    throw new AppError(400, 'invalid_state', 'Leg not pending');
+  }
 
   if (leg.legType === 'disbursement_to_supplier') {
     const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.id, leg.assignmentId)).limit(1);
     if (asgn) {
+      // Settle first — only mark released after success so a PSP failure does not stick the desk.
       await completeAssignmentSettlement({
         assignmentId: asgn.id,
         escrowLegId: leg.id,
         actorId,
       });
+      if (!resume) {
+        await db.update(s.escrowLegs).set({ status: 'released', executedAt: new Date() }).where(eq(s.escrowLegs.id, legId));
+      }
       const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, asgn.invoiceId)).limit(1);
       const iou = inv?.iouRegistryId || asgn.invoiceId;
       const amount = `KES ${Number(leg.amount).toLocaleString()}`;
@@ -969,8 +983,12 @@ export async function releaseEscrowLeg(legId: string, actorId?: string) {
         emailSubject: emailSubjects.escrowDisburse(iou),
       });
     }
+  } else if (!resume) {
+    await db.update(s.escrowLegs).set({ status: 'released', executedAt: new Date() }).where(eq(s.escrowLegs.id, legId));
   }
-  return leg;
+
+  const [fresh] = await db.select().from(s.escrowLegs).where(eq(s.escrowLegs.id, legId)).limit(1);
+  return fresh || leg;
 }
 
 export async function collectEscrowLeg(legId: string, _actorId?: string) {
