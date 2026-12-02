@@ -30,12 +30,25 @@ export interface UpsertPartyInput {
   kycVerifiedAt?: string;
   kycDocuments?: KycDocumentRef[];
   metadata?: Record<string, unknown>;
+  /** Existing SMPLY Pay wallet id from AfyaX (optional). */
+  walletId?: string;
+}
+
+async function linkExistingPspWallet(orgId: string, pspWalletId: string) {
+  const wallet = await getOrCreateWallet(orgId);
+  await db.update(s.wallets).set({
+    pspProvider: 'simplypay',
+    pspWalletId,
+    pspStatus: 'linked',
+    pspLinkedAt: new Date(),
+    updatedAt: new Date(),
+  }).where(eq(s.wallets.id, wallet.id));
 }
 
 export async function upsertIntegrationParty(
   input: UpsertPartyInput,
   auditLabel?: string,
-): Promise<{ id: string; uzimaPartyId: string; existing: boolean }> {
+): Promise<{ id: string; uzimaPartyId: string; existing: boolean; walletId?: string | null }> {
   const afyaxId = input.afyaxId || input.externalOrganisationId;
   if (afyaxId) {
     const [existing] = await db.select().from(s.organisations).where(eq(s.organisations.afyaxId, afyaxId)).limit(1);
@@ -72,7 +85,16 @@ export async function upsertIntegrationParty(
         }
       }
 
-      return { id: existing.id, uzimaPartyId: existing.uzimaPartyId, existing: true };
+      if (input.walletId) {
+        await linkExistingPspWallet(existing.id, input.walletId);
+      }
+
+      return {
+        id: existing.id,
+        uzimaPartyId: existing.uzimaPartyId,
+        existing: true,
+        walletId: input.walletId || null,
+      };
     }
   }
 
@@ -111,13 +133,16 @@ export async function upsertIntegrationParty(
   }
 
   await getOrCreateWallet(org.id);
+  if (input.walletId) {
+    await linkExistingPspWallet(org.id, input.walletId);
+  }
   await writeAudit({
     actorEmail: auditLabel,
     action: 'party.created',
     resourceType: 'organisation',
     resourceId: org.id,
-    details: { orgType: input.orgType, uzimaPartyId, afyaxId },
+    details: { orgType: input.orgType, uzimaPartyId, afyaxId, walletId: input.walletId || null },
   });
 
-  return { id: org.id, uzimaPartyId: org.uzimaPartyId, existing: false };
+  return { id: org.id, uzimaPartyId: org.uzimaPartyId, existing: false, walletId: input.walletId || null };
 }

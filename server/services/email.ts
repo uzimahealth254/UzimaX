@@ -1,5 +1,5 @@
 /**
- * IOU Exchange transactional email templates
+ * IOU Exchange transactional email templates — formal institutional brand
  * Brand: forest #0E1F1A · lime #D3F36B · mist #F4FBE3 · slate #5A6B7D
  * Logo mark: inline SVG (email-safe). Live links use PORTAL_URL / SITE_URL.
  */
@@ -61,9 +61,9 @@ function cta(label: string, href: string): string {
   return `
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 8px">
       <tr>
-        <td style="border-radius:10px;background:#0E1F1A">
-          <a href="${esc(href)}" style="display:inline-block;padding:14px 22px;font-family:Georgia,'Times New Roman',serif;font-size:15px;font-weight:700;color:#D3F36B;text-decoration:none;letter-spacing:0.02em">
-            ${esc(label)} →
+        <td style="border-radius:4px;background:#0E1F1A">
+          <a href="${esc(href)}" style="display:inline-block;padding:13px 22px;font-family:Georgia,'Times New Roman',serif;font-size:14px;font-weight:700;color:#D3F36B;text-decoration:none;letter-spacing:0.03em">
+            ${esc(label)}
           </a>
         </td>
       </tr>
@@ -98,59 +98,56 @@ function wrapTemplate(opts: {
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="color-scheme" content="light"/>
   <meta name="supported-color-schemes" content="light"/>
-  <title>${esc(opts.title)}</title>
+  <title>${esc(opts.title)} · IOU Exchange</title>
   <!--[if mso]><style>body,table,td{font-family:Arial,sans-serif!important}</style><![endif]-->
 </head>
-<body style="margin:0;padding:0;background:#E8F0EA;color:#0E1F1A">
+<body style="margin:0;padding:0;background:#E6EDE8;color:#0E1F1A">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px">${esc(opts.preheader)}${'&nbsp;'.repeat(40)}</div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#E8F0EA;padding:32px 12px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#E6EDE8;padding:36px 12px">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #D5E0D8;box-shadow:0 18px 40px rgba(14,31,26,0.08)">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:#ffffff;border-radius:6px;overflow:hidden;border:1px solid #C9D5CE">
           <tr>
-            <td style="background:#0E1F1A;padding:22px 28px">
+            <td style="background:#0E1F1A;padding:24px 28px 20px">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
                   <td style="vertical-align:middle;width:48px">${MARK_SVG}</td>
-                  <td style="vertical-align:middle;padding-left:12px">
-                    <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;font-weight:800;color:#F3FAF5;letter-spacing:-0.02em">IOU Exchange</div>
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:11px;color:#A8C4B4;margin-top:2px;letter-spacing:0.06em;text-transform:uppercase">Trade receivables securitisation management</div>
-                  </td>
-                  <td align="right" style="vertical-align:middle">
-                    <span style="display:inline-block;background:#D3F36B;color:#0E1F1A;font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:10px;font-weight:800;padding:5px 9px;border-radius:999px;letter-spacing:0.04em">SECURE</span>
+                  <td style="vertical-align:middle;padding-left:14px">
+                    <div style="font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;color:#F3FAF5;letter-spacing:0.01em">IOU Exchange</div>
+                    <div style="font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#A8C4B4;margin-top:4px;letter-spacing:0.12em;text-transform:uppercase">Trade Receivables Securitisation Management</div>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
-          <tr><td style="height:4px;background:linear-gradient(90deg,#D3F36B 0%,#C5E85A 40%,#0E1F1A 100%)"></td></tr>
+          <tr><td style="height:3px;background:#D3F36B;font-size:0;line-height:0">&nbsp;</td></tr>
           <tr>
-            <td style="padding:32px 28px 12px;background:#ffffff">
-              ${opts.eyebrow ? `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#5A6B7D;margin-bottom:10px">${esc(opts.eyebrow)}</div>` : ''}
-              <h1 style="margin:0 0 16px;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.25;font-weight:800;color:#0E1F1A;letter-spacing:-0.02em">${esc(opts.title)}</h1>
-              <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:15px;line-height:1.65;color:#1A3A2E">
+            <td style="padding:32px 28px 8px;background:#ffffff">
+              ${opts.eyebrow ? `<div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#5A6B7D;margin-bottom:12px">${esc(opts.eyebrow)}</div>` : ''}
+              <h1 style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.3;font-weight:700;color:#0E1F1A;letter-spacing:-0.01em">${esc(opts.title)}</h1>
+              <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.65;color:#1A3A2E">
                 ${opts.bodyHtml}
               </div>
               ${ctaBlock}
             </td>
           </tr>
           <tr>
-            <td style="padding:8px 28px 28px">
-              <div style="background:#F4FBE3;border:1px solid #E0EFC8;border-radius:14px;padding:14px 16px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:12px;line-height:1.5;color:#3D4F5C">
-                <strong style="color:#0E1F1A">Important:</strong> IOU Exchange records workflow and balances. Settlement cash and exchange listing are executed by partners outside this platform.
+            <td style="padding:12px 28px 24px">
+              <div style="background:#F4FBE3;border-left:3px solid #D3F36B;padding:14px 16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.55;color:#3D4F5C">
+                <strong style="color:#0E1F1A">Regulatory notice.</strong> IOU Exchange is a trade receivables securitisation management service. It records workflow, consent, assignment, and settlement visibility. Money movement and exchange listing are performed by licensed settlement partners — not by IOU Exchange.
               </div>
             </td>
           </tr>
           <tr>
-            <td style="background:#F7FAF6;border-top:1px solid #E8EEE9;padding:20px 28px">
-              <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:12px;color:#5A6B7D;line-height:1.55">
-                <strong style="color:#0E1F1A">IOU Exchange</strong> · Pharmacy &amp; health trade receivables<br/>
-                <a href="${esc(site)}" style="color:#0E1F1A;font-weight:600">${esc(site.replace(/^https?:\/\//, ''))}</a>
-                · <a href="${esc(portal)}" style="color:#0E1F1A;font-weight:600">Portal</a>
-                · <a href="mailto:${esc(SUPPORT())}" style="color:#0E1F1A;font-weight:600">${esc(SUPPORT())}</a>
+            <td style="background:#F3F7F4;border-top:1px solid #D5E0D8;padding:22px 28px">
+              <div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#5A6B7D;line-height:1.6">
+                <strong style="color:#0E1F1A">IOU Exchange</strong> · ioux.africa<br/>
+                <a href="${esc(site)}" style="color:#0E1F1A;font-weight:600;text-decoration:none">${esc(site.replace(/^https?:\/\//, ''))}</a>
+                &nbsp;·&nbsp;<a href="${esc(portal)}" style="color:#0E1F1A;font-weight:600;text-decoration:none">Secure portal</a>
+                &nbsp;·&nbsp;<a href="mailto:${esc(SUPPORT())}" style="color:#0E1F1A;font-weight:600;text-decoration:none">${esc(SUPPORT())}</a>
               </div>
-              <div style="margin-top:12px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:11px;color:#8A9A8E">
-                © ${year} IOU Exchange (ioux.africa). Confidential — intended for the named recipient only. If you received this in error, please delete it and notify ${esc(SUPPORT())}.
+              <div style="margin-top:14px;font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#8A9A8E;line-height:1.5">
+                © ${year} IOU Exchange. This message is confidential and intended solely for the named recipient. If you received it in error, please delete it and notify ${esc(SUPPORT())}. Do not copy or distribute without authorisation.
               </div>
             </td>
           </tr>
@@ -183,19 +180,19 @@ export const templates = {
   }),
 
   invite: (opts: { name?: string; role: string; orgName?: string; tempPassword: string; email: string }) => wrapTemplate({
-    preheader: 'You have been invited to IOU Exchange — temporary password enclosed',
-    eyebrow: 'Welcome',
-    title: opts.name ? `${opts.name}, you’re invited` : 'You’re invited to IOU Exchange',
+    preheader: 'IOU Exchange account credentials — temporary password enclosed',
+    eyebrow: 'Account access',
+    title: opts.name ? `Access invitation for ${opts.name}` : 'Access invitation — IOU Exchange',
     bodyHtml: `
-      <p style="margin:0 0 12px">An administrator created your account. Sign in with the temporary password below, then set a new password on first login.</p>
+      <p style="margin:0 0 12px">An authorised administrator has provisioned your IOU Exchange account. Please sign in with the temporary credentials below and set a permanent password on first access.</p>
       ${detailsTable([
         ['Email', opts.email],
         ['Role', opts.role],
         ...(opts.orgName ? [['Organisation', opts.orgName] as [string, string]] : []),
         ['Temporary password', opts.tempPassword],
       ])}
-      <p style="margin:0;font-size:13px;color:#5A6B7D">This password is single-use for first access. Change it immediately after sign-in.</p>`,
-    ctaLabel: 'Sign in to IOU Exchange',
+      <p style="margin:0;font-size:13px;color:#5A6B7D">Treat this password as confidential. Change it immediately after your first successful sign-in.</p>`,
+    ctaLabel: 'Open secure portal',
     ctaHref: `${PORTAL_URL()}/login`,
   }),
 
@@ -553,9 +550,9 @@ export const templates = {
 /** Canonical subjects — always include brand for inbox recognition */
 export const emailSubjects = {
   otp: (purpose?: string) => `IOU Exchange — verification code${purpose ? ` (${purpose})` : ''}`,
-  invite: () => 'You’re invited to IOU Exchange',
-  passwordReset: () => 'IOU Exchange — password reset code',
-  passwordChanged: () => 'IOU Exchange — password updated',
+  invite: () => 'IOU Exchange — account access invitation',
+  passwordReset: () => 'IOU Exchange — password reset verification',
+  passwordChanged: () => 'IOU Exchange — password changed confirmation',
   optIn: (iou: string) => `IOU Exchange — opt-in required: ${iou}`,
   optInDeclined: (iou: string) => `IOU Exchange — opt-in declined: ${iou}`,
   verification: (iou: string) => `IOU Exchange — verify invoice: ${iou}`,

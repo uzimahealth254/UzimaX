@@ -11,6 +11,31 @@ import { writeAudit } from '../middleware/audit.js';
 import { notifyOrgUsers } from './notificationService.js';
 import { templates, emailSubjects } from './email.js';
 import { emitPlatformWebhook } from './platformWebhooks.js';
+import { readStoredFile } from './storage.js';
+import {
+  ensurePspWallet,
+  getSettlementAutomation,
+  simplyPayConfigured,
+  transferWallet,
+} from './simplyPay.js';
+
+/** Load an active signatory specimen image for PDF stamping (optional). */
+async function loadOrgSignatureImage(orgId: string): Promise<Buffer | null> {
+  try {
+    const [sig] = await db.select().from(s.signatories)
+      .where(and(eq(s.signatories.orgId, orgId), eq(s.signatories.isActive, true)))
+      .limit(1);
+    const url = sig?.specimenSigUrl;
+    if (!url) return null;
+    const keyMatch = /[?&]key=([^&]+)/.exec(url);
+    if (!keyMatch) return null;
+    const key = decodeURIComponent(keyMatch[1]);
+    const { buffer } = await readStoredFile(key);
+    return buffer;
+  } catch {
+    return null;
+  }
+}
 
 async function nextIouRegistryId(): Promise<string> {
   const year = new Date().getFullYear();
@@ -74,6 +99,12 @@ export async function transitionInvoice(
     emitPlatformWebhook(invoiceId, 'iou.settled', { fromStatus: inv.status, toStatus, reason, ...webhookExtra });
   } else if (toStatus === 'disbursed') {
     emitPlatformWebhook(invoiceId, 'iou.disbursed', { fromStatus: inv.status, toStatus, reason, ...webhookExtra });
+  } else if (toStatus === 'matured' || toStatus === 'overdue') {
+    emitPlatformWebhook(invoiceId, 'iou.overdue', { fromStatus: inv.status, toStatus, reason, ...webhookExtra });
+  } else if (toStatus === 'defaulted') {
+    emitPlatformWebhook(invoiceId, 'iou.defaulted', { fromStatus: inv.status, toStatus, reason, ...webhookExtra });
+  } else if (toStatus === 'cancelled') {
+    emitPlatformWebhook(invoiceId, 'iou.listing_cancelled', { fromStatus: inv.status, toStatus, reason, ...webhookExtra });
   } else {
     emitPlatformWebhook(invoiceId, 'iou.status_changed', { fromStatus: inv.status, toStatus, reason, ...webhookExtra });
   }
@@ -177,15 +208,18 @@ export async function createBuyerOriginatedInvoice(data: {
 
   await insertInstallmentSchedule(inv.id, data.installmentSchedule);
 
+  const scheduleNote = data.installmentSchedule?.length
+    ? ` · ${data.installmentSchedule.length} instalment${data.installmentSchedule.length === 1 ? '' : 's'} (first due ${data.installmentSchedule[0].dueDate})`
+    : '';
   await notifyOrgUsers(data.supplierOrgId, {
     type: 'opt_in_request',
     title: 'Opt-in / sell requested',
-    body: `New IOU ${iou} — review and opt in or decline`,
+    body: `New IOU ${iou} — KES ${Number(data.faceValue).toLocaleString()}${scheduleNote}. Review and opt in or decline.`,
     referenceType: 'invoice',
     referenceId: inv.id,
     emailHtml: templates.optInRequest(iou, `KES ${Number(data.faceValue).toLocaleString()}`),
     emailSubject: emailSubjects.optIn(iou),
-    smsBody: `IOUX: Opt-in requested for ${iou}`,
+    smsBody: `IOUX: Opt-in requested for ${iou}${scheduleNote}`,
   });
 
   await writeAudit({
@@ -304,8 +338,17 @@ export async function createSupplierOriginatedInvoice(data: {
 
 export async function getOrCreateWallet(orgId: string) {
   const [existing] = await db.select().from(s.wallets).where(eq(s.wallets.orgId, orgId)).limit(1);
-  if (existing) return existing;
+  if (existing) {
+    // Best-effort PSP link when SimplyPay is configured (never blocks wallet read).
+    if (simplyPayConfigured() && existing.pspStatus !== 'linked') {
+      void ensurePspWallet(orgId).catch((e) => console.warn('[simplypay] ensure wallet', e));
+    }
+    return existing;
+  }
   const [w] = await db.insert(s.wallets).values({ orgId, balance: '0' }).returning();
+  if (simplyPayConfigured()) {
+    void ensurePspWallet(orgId).catch((e) => console.warn('[simplypay] ensure wallet', e));
+  }
   return w;
 }
 
@@ -442,16 +485,24 @@ export async function createAssignment(opts: {
     faceValue: face,
     tenorDays: tenor,
   });
-  const bps = opts.discountBps ?? priced.recommendedBps;
-  const purchasePrice = Math.round(face * (1 - bps / 10000));
+  let offerRow: typeof s.purchaseOffers.$inferSelect | undefined;
+  if (opts.offerId) {
+    [offerRow] = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.id, opts.offerId)).limit(1);
+  }
+  // Finding 2.4 — accepted offer purchase price wins over formula re-price.
+  const bps = opts.discountBps ?? offerRow?.discountRateBps ?? priced.recommendedBps;
+  const purchasePrice = offerRow?.purchasePrice != null
+    ? Math.round(Number(offerRow.purchasePrice))
+    : Math.round(face * (1 - bps / 10000));
   const fees = await calculateAssignmentFees(face);
   const supplierNet = purchasePrice - Math.round(fees.total / 2);
+  const assignmentSpvOrgId = offerRow?.spvOrgId || spv.id;
 
   const [asgn] = await db.insert(s.assignments).values({
     invoiceId: inv.id,
     offerId: opts.offerId || null,
     consentId: opts.consentId || null,
-    spvOrgId: spv.id,
+    spvOrgId: assignmentSpvOrgId,
     supplierOrgId: inv.supplierOrgId,
     buyerOrgId: inv.buyerOrgId,
     assignmentType,
@@ -471,7 +522,7 @@ export async function createAssignment(opts: {
     await db.insert(s.feeLedger).values({
       assignmentId: asgn.id,
       feeConfigId: line.feeConfigId,
-      chargedToOrg: line.appliesTo === 'supplier' ? inv.supplierOrgId : spv.id,
+      chargedToOrg: line.appliesTo === 'supplier' ? inv.supplierOrgId : assignmentSpvOrgId,
       amount: String(line.amount),
       status: 'accrued',
     });
@@ -492,7 +543,7 @@ export async function createAssignment(opts: {
     updatedAt: new Date(),
   }).where(eq(s.invoices.id, inv.id));
 
-  await notifyOrgUsers(spv.id, {
+  await notifyOrgUsers(assignmentSpvOrgId, {
     type: 'assignment_pending_settlement',
     title: 'Receivable accepted — pending settlement',
     body: `${inv.iouRegistryId} — release escrow disbursement to complete DvS`,
@@ -524,6 +575,8 @@ export async function createAssignment(opts: {
   try {
     const [supplier] = await db.select().from(s.organisations).where(eq(s.organisations.id, inv.supplierOrgId)).limit(1);
     const [buyer] = await db.select().from(s.organisations).where(eq(s.organisations.id, inv.buyerOrgId)).limit(1);
+    const signatureImage = (await loadOrgSignatureImage(spv.id))
+      || (await loadOrgSignatureImage(inv.supplierOrgId));
     const note = await generatePurchaseNote({
       orgId: inv.supplierOrgId,
       iouRegistryId: inv.iouRegistryId || inv.id,
@@ -541,6 +594,7 @@ export async function createAssignment(opts: {
       dueDate: inv.dueDate,
       invoiceNumber: inv.invoiceNumber,
       assignmentId: asgn.id,
+      signatureImage,
     });
     await db.insert(s.orgDocuments).values({
       orgId: inv.supplierOrgId,
@@ -596,6 +650,24 @@ async function completeAssignmentSettlement(opts: {
   const face = Number(asgn.faceValue);
   const fees = await calculateAssignmentFees(face);
   const supplierNet = purchasePrice - Math.round(fees.total / 2);
+  const localReference = `IOUX-TXN-${opts.escrowLegId.replace(/-/g, '').slice(0, 12)}`;
+
+  // Prefer SimplyPay wallet transfer when configured; always keep local ledger for ops visibility.
+  let pspTransfer: Awaited<ReturnType<typeof transferWallet>> | null = null;
+  try {
+    pspTransfer = await transferWallet({
+      fromOrgId: spv.id,
+      toOrgId: asgn.supplierOrgId,
+      amount: supplierNet,
+      currency: inv.currency || 'KES',
+      reference: localReference,
+      description: `Disbursement for ${inv.iouRegistryId || inv.id}`,
+      metadata: { assignmentId: asgn.id, escrowLegId: opts.escrowLegId, invoiceId: inv.id },
+    });
+  } catch (e) {
+    console.error('[simplypay] disbursement transfer failed', e);
+    throw e;
+  }
 
   await walletDebit(spv.id, purchasePrice, `settlement:${asgn.id}`, 'Purchase of receivable (DvS)');
   await walletCredit(asgn.supplierOrgId, supplierNet, `settlement:${asgn.id}`, 'Receivable sale proceeds');
@@ -609,21 +681,96 @@ async function completeAssignmentSettlement(opts: {
     updatedAt: new Date(),
   }).where(eq(s.invoices.id, inv.id));
 
+  const paymentReference = pspTransfer?.reference || localReference;
+  const outstandingBuyer = face;
+  const paymentMethod = pspTransfer && !pspTransfer.simulated ? 'simplypay_transfer' : 'spv_disbursement';
+
+  // Registry row so disbursements appear in Payments (same table as partner repayments).
+  await db.insert(s.paymentUpdates).values({
+    invoiceId: inv.id,
+    source: 'escrow_disbursement',
+    amountPaid: String(supplierNet),
+    outstandingBalance: String(outstandingBuyer),
+    paymentMethod,
+    afyaxReference: paymentReference,
+  });
+
   await transitionInvoice(
     inv.id,
     'disbursed',
     opts.actorId,
-    'Delivery vs settlement — payment and assignment completed',
+    pspTransfer?.simulated
+      ? 'Delivery vs settlement — simulated ledger disbursement recorded'
+      : 'Delivery vs settlement — SimplyPay transfer + assignment completed',
     {
       assignmentId: asgn.id,
       escrowLegId: opts.escrowLegId,
       purchasePrice,
       settlementAmount: supplierNet,
-      paymentReference: `IOUX-TXN-${opts.escrowLegId.replace(/-/g, '').slice(0, 12)}`,
+      paymentReference,
       iouxTransactionId: opts.escrowLegId,
       dvs: true,
+      psp: pspTransfer ? {
+        provider: pspTransfer.provider,
+        simulated: pspTransfer.simulated,
+        status: pspTransfer.status,
+        reference: pspTransfer.reference,
+      } : null,
     },
   );
+
+  // Disbursement receipt PDF for supplier + SPV (buyer obligation still outstanding).
+  try {
+    const [buyerOrg] = await db.select().from(s.organisations).where(eq(s.organisations.id, inv.buyerOrgId)).limit(1);
+    const [supplierOrg] = await db.select().from(s.organisations).where(eq(s.organisations.id, asgn.supplierOrgId)).limit(1);
+    const signatureImage = (await loadOrgSignatureImage(spv.id))
+      || (await loadOrgSignatureImage(asgn.supplierOrgId));
+    const receiptOpts = {
+      iouRegistryId: inv.iouRegistryId || inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      buyerName: buyerOrg?.name || 'Buyer',
+      supplierName: supplierOrg?.name || 'Supplier',
+      spvName: spv.name,
+      currency: inv.currency || 'KES',
+      amountPaid: supplierNet,
+      outstandingBalance: outstandingBuyer,
+      reference: paymentReference,
+      paymentMethod: 'spv_disbursement',
+      issueDate: inv.issueDate,
+      dueDate: inv.dueDate,
+      kind: 'disbursement' as const,
+      signatureImage,
+    };
+    const supplierReceipt = await generatePaymentReceipt({ ...receiptOpts, orgId: asgn.supplierOrgId });
+    await db.insert(s.orgDocuments).values({
+      orgId: asgn.supplierOrgId,
+      invoiceId: inv.id,
+      docType: 'payment_receipt',
+      fileUrl: supplierReceipt.url,
+    });
+    const spvReceipt = await generatePaymentReceipt({ ...receiptOpts, orgId: spv.id });
+    await db.insert(s.orgDocuments).values({
+      orgId: spv.id,
+      invoiceId: inv.id,
+      docType: 'payment_receipt',
+      fileUrl: spvReceipt.url,
+    });
+    await notifyOrgUsers(asgn.supplierOrgId, {
+      type: 'payment_receipt',
+      title: `Disbursement receipt: ${inv.iouRegistryId || inv.id}`,
+      body: `SPV disbursed ${inv.currency || 'KES'} ${supplierNet.toLocaleString()}. Download the PDF from Documents.`,
+      referenceType: 'invoice',
+      referenceId: inv.id,
+      emailHtml: templates.paymentReceipt({
+        iouId: inv.iouRegistryId || inv.id,
+        paid: `${inv.currency || 'KES'} ${supplierNet.toLocaleString()}`,
+        outstanding: `${inv.currency || 'KES'} ${outstandingBuyer.toLocaleString()}`,
+      }),
+      emailSubject: emailSubjects.paymentReceipt(inv.iouRegistryId || inv.id),
+    });
+  } catch (e) {
+    console.warn('[pdf] disbursement receipt failed', e);
+  }
 }
 
 export async function respondToOptIn(
@@ -648,12 +795,50 @@ export async function respondToOptIn(
     const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, opt.invoiceId)).limit(1);
     if (!inv) throw new AppError(404, 'not_found', 'Invoice not found');
     const face = Number(inv.faceValue);
-    const listed = listedAmount != null ? listedAmount : (inv.listedAmount != null ? Number(inv.listedAmount) : face);
+    // Finding 2.4 — if an accepted/pending SPV offer exists, that price is authoritative.
+    const offers = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.invoiceId, inv.id));
+    const acceptedOffer = offers.find((o) => o.status === 'accepted')
+      || offers.find((o) => o.status === 'pending');
+    let listed = listedAmount != null ? listedAmount : (inv.listedAmount != null ? Number(inv.listedAmount) : face);
+    let discountBps: number | undefined;
+    let offerId: string | undefined;
+    if (acceptedOffer) {
+      listed = Number(acceptedOffer.faceValue);
+      discountBps = acceptedOffer.discountRateBps;
+      offerId = acceptedOffer.id;
+      if (acceptedOffer.status === 'pending') {
+        await db.update(s.purchaseOffers).set({ status: 'accepted', respondedAt: new Date() })
+          .where(eq(s.purchaseOffers.id, acceptedOffer.id));
+        await db.update(s.purchaseOffers).set({ status: 'superseded', respondedAt: new Date() })
+          .where(and(
+            eq(s.purchaseOffers.invoiceId, inv.id),
+            eq(s.purchaseOffers.status, 'pending'),
+          ));
+      }
+    }
     if (!(listed > 0) || listed > face) {
       throw new AppError(400, 'invalid_listed_amount', 'Amount to sell must be > 0 and ≤ face value');
     }
-    await db.update(s.invoices).set({ listedAmount: String(listed), updatedAt: new Date() }).where(eq(s.invoices.id, inv.id));
-    const asgn = await createAssignment({ invoiceId: opt.invoiceId, type: 'standard_confirmation', actorId: userId });
+    await db.update(s.invoices).set({
+      listedAmount: String(listed),
+      discountRateBps: discountBps ?? inv.discountRateBps,
+      metadata: {
+        ...(inv.metadata as object || {}),
+        ...(offerId ? {
+          acceptedOfferId: offerId,
+          acceptedPurchasePrice: acceptedOffer ? Number(acceptedOffer.purchasePrice) : undefined,
+          acceptedDiscountBps: discountBps,
+        } : {}),
+      },
+      updatedAt: new Date(),
+    }).where(eq(s.invoices.id, inv.id));
+    const asgn = await createAssignment({
+      invoiceId: opt.invoiceId,
+      type: offerId ? 'negotiated_offer' : 'standard_confirmation',
+      actorId: userId,
+      offerId,
+      discountBps,
+    });
     return { optIn: opt, assignment: asgn };
   }
 
@@ -740,6 +925,11 @@ export async function respondToBuyerVerification(
 }
 
 export async function releaseEscrowLeg(legId: string, actorId?: string) {
+  const automation = await getSettlementAutomation();
+  if (automation.killSwitch) {
+    throw new AppError(423, 'settlement_paused', 'Settlement kill switch is on — disbursements are paused by an operator');
+  }
+
   const [leg] = await db.select().from(s.escrowLegs).where(eq(s.escrowLegs.id, legId)).limit(1);
   if (!leg) throw new AppError(404, 'not_found', 'Escrow leg not found');
   if (leg.status !== 'pending') throw new AppError(400, 'invalid_state', 'Leg not pending');
@@ -763,7 +953,7 @@ export async function releaseEscrowLeg(legId: string, actorId?: string) {
       await notifyOrgUsers(asgn.spvOrgId, {
         type: 'escrow_disbursed',
         title: 'Escrow disbursement recorded',
-        body: `${iou} — ${amount} (simulated ledger)`,
+        body: `${iou} — ${amount}. Receipt filed under Documents / Payments.`,
         referenceType: 'escrow_leg',
         referenceId: leg.id,
         emailHtml: templates.escrowDisbursedRecorded(iou, amount),
@@ -772,7 +962,7 @@ export async function releaseEscrowLeg(legId: string, actorId?: string) {
       await notifyOrgUsers(asgn.supplierOrgId, {
         type: 'escrow_disbursed',
         title: 'Escrow disbursement recorded',
-        body: `${iou} — ${amount} (simulated ledger)`,
+        body: `${iou} — ${amount} credited to supplier. Receipt filed under Documents / Payments.`,
         referenceType: 'escrow_leg',
         referenceId: leg.id,
         emailHtml: templates.escrowDisbursedRecorded(iou, amount),
@@ -828,6 +1018,11 @@ export async function applyPaymentUpdate(data: {
   nextDueDate?: string;
   paymentMethod?: string;
   afyaxReference?: string;
+  source?: string;
+  paymentDate?: string;
+  payerReference?: string;
+  collectedBy?: string;
+  externalPaymentId?: string;
 }) {
   let inv;
   if (data.invoiceId) {
@@ -835,17 +1030,75 @@ export async function applyPaymentUpdate(data: {
   } else if (data.iouRegistryId) {
     [inv] = await db.select().from(s.invoices).where(eq(s.invoices.iouRegistryId, data.iouRegistryId)).limit(1);
   }
-  if (!inv) throw new AppError(404, 'not_found', 'Invoice not found');
+  if (!inv) throw new AppError(404, 'IOU_NOT_FOUND', 'Invoice not found');
+  if (inv.status === 'settled') {
+    throw new AppError(400, 'IOU_SETTLED', 'IOU is already settled');
+  }
+
+  const [asgnEarly] = await db.select().from(s.assignments).where(eq(s.assignments.invoiceId, inv.id)).limit(1);
+  const soldToSpv = Boolean(asgnEarly && ['active', 'settled', 'pending'].includes(asgnEarly.status));
+  // After purchase, collections belong to SPV until vendor remits (servicer model).
+  const remittanceStatus = soldToSpv && (data.source || 'afyax') === 'afyax'
+    ? 'unremitted'
+    : 'n_a';
 
   const [paymentRow] = await db.insert(s.paymentUpdates).values({
     invoiceId: inv.id,
-    source: 'afyax',
+    source: data.source || 'afyax',
     amountPaid: String(data.amountPaid),
     outstandingBalance: String(data.outstandingBalance),
     nextDueDate: data.nextDueDate || null,
     paymentMethod: data.paymentMethod || null,
     afyaxReference: data.afyaxReference || null,
+    paymentDate: data.paymentDate || null,
+    payerReference: data.payerReference || null,
+    collectedBy: data.collectedBy || (soldToSpv ? 'supplier' : null),
+    externalPaymentId: data.externalPaymentId || null,
+    remittanceStatus,
   }).returning();
+
+  // R3 — listed but unsold: keep SPV offer book honest (cap listed amount + pending offers).
+  const listedUnsold = !soldToSpv && (
+    inv.listingStatus === 'listed'
+    || ['listed', 'verified', 'offer_received', 'pending_opt_in'].includes(inv.status)
+  );
+  if (listedUnsold) {
+    const priorListed = Number(inv.listedAmount ?? inv.faceValue);
+    const capped = Math.max(0, Math.min(priorListed, data.outstandingBalance));
+    await db.update(s.invoices).set({
+      listedAmount: String(capped),
+      metadata: {
+        ...(inv.metadata as object || {}),
+        outstandingBalance: data.outstandingBalance,
+        lastPaymentAt: new Date().toISOString(),
+      },
+      updatedAt: new Date(),
+    }).where(eq(s.invoices.id, inv.id));
+
+    const openOffers = await db.select().from(s.purchaseOffers).where(
+      and(eq(s.purchaseOffers.invoiceId, inv.id), eq(s.purchaseOffers.status, 'pending')),
+    );
+    for (const offer of openOffers) {
+      const face = Number(offer.faceValue);
+      if (capped + 0.001 < face) {
+        const ratio = face > 0 ? capped / face : 0;
+        const newPrice = Math.round(Number(offer.purchasePrice) * ratio * 100) / 100;
+        await db.update(s.purchaseOffers).set({
+          faceValue: String(capped),
+          purchasePrice: String(newPrice),
+        }).where(eq(s.purchaseOffers.id, offer.id));
+      }
+    }
+  } else {
+    await db.update(s.invoices).set({
+      metadata: {
+        ...(inv.metadata as object || {}),
+        outstandingBalance: data.outstandingBalance,
+        lastPaymentAt: new Date().toISOString(),
+      },
+      updatedAt: new Date(),
+    }).where(eq(s.invoices.id, inv.id));
+  }
 
   // Apply payment against earliest unpaid installments (recording only — settlement partner moved the cash)
   const installments = await db.select().from(s.installmentSchedules)
@@ -868,9 +1121,10 @@ export async function applyPaymentUpdate(data: {
     remaining -= apply;
   }
 
-  const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.invoiceId, inv.id)).limit(1);
-  if (asgn) {
-    await walletCredit(asgn.spvOrgId, data.amountPaid, `payment:${inv.id}`, 'Buyer payment via AfyaX');
+  const asgn = asgnEarly;
+  if (asgn && soldToSpv) {
+    // Local ledger only — cash still sits with vendor until remittance (R5).
+    await walletCredit(asgn.spvOrgId, data.amountPaid, `payment:${inv.id}`, 'Buyer payment via AfyaX (owed to SPV)');
 
     const payFees = await calculatePerPaymentFees(data.amountPaid);
     const platform = await getPlatformOrg();
@@ -981,6 +1235,8 @@ export async function applyPaymentUpdate(data: {
   }
 
   return {
+    ok: true,
+    duplicate: false,
     invoiceId: inv.id,
     iouRegistryId: inv.iouRegistryId,
     iouxTransactionId: paymentRow.id,
@@ -988,6 +1244,7 @@ export async function applyPaymentUpdate(data: {
     outstandingBalance: data.outstandingBalance,
     received: true,
     settled: data.outstandingBalance <= 0,
+    remittanceStatus,
   };
 }
 

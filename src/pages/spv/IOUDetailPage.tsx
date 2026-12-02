@@ -12,22 +12,23 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { isValidIOURegistryId } from '@/lib/iouId';
 import { toAssignmentTrack, trackExplanation, trackLabel } from '@/lib/assignmentTracks';
 import { ArrowLeft, FileText, Building2 } from 'lucide-react';
-import { DocumentLinks, InstallmentTable, LineItems, RegistryPdfButton, useInstrumentDetail } from '@/components/shared/InstrumentFacts';
+import { DocumentLinks, InstallmentTable, LineItems, PaymentsTable, RegistryPdfButton, useInstrumentDetail } from '@/components/shared/InstrumentFacts';
 import { toast } from 'sonner';
 
 const OFFER_ELIGIBLE = new Set([
-  'listed', 'verified', 'awaiting_opt_in', 'awaiting_buyer_verification', 'offer_received',
+  'listed', 'verified', 'offer_received',
 ]);
 
 export default function IOUDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { invoices, assignments, optIns, escrowLegs, consents, makeOffer, requestConsent } = useData();
+  const { invoices, assignments, optIns, escrowLegs, consents, makeOffer, requestConsent, releaseEscrow } = useData();
   const actor = useActor();
   const [discountRate, setDiscountRate] = useState('5');
   const [agreed, setAgreed] = useState(false);
   const [offerBusy, setOfferBusy] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
+  const [disburseBusy, setDisburseBusy] = useState(false);
   const inv = invoices.find(i => i.id === id || i.iouRegistryId === id);
   const instrument = useInstrumentDetail(inv?.id);
   const creditRiskQ = useQuery({
@@ -160,8 +161,20 @@ export default function IOUDetailPage() {
             <LineItems items={instrument.data?.lineItems} />
             {!instrument.data?.lineItems?.length && <p className="text-xs text-[#5A6B7D]">No line items on this IOU.</p>}
           </div>
+        </div>
+      </section>
+
+      <section className="portal-section">
+        <header className="portal-section__head">
           <div>
-            <p className="text-[10px] font-semibold text-[#5A6B7D] uppercase tracking-wide mb-2">Purchase notes and receipts</p>
+            <h2 className="portal-section__title">Payments on this IOU</h2>
+            <p className="portal-section__desc">SPV disbursements and buyer repayments recorded on the registry</p>
+          </div>
+        </header>
+        <div className="portal-section__body--pad space-y-4">
+          <PaymentsTable rows={instrument.data?.payments || []} />
+          <div>
+            <p className="text-[10px] font-semibold text-[#5A6B7D] uppercase tracking-wide mb-2">Documents</p>
             {inv?.id && <RegistryPdfButton invoiceId={inv.id} />}
             <div className="mt-2"><DocumentLinks docs={instrument.data?.documents || []} /></div>
           </div>
@@ -354,11 +367,38 @@ export default function IOUDetailPage() {
               </p>
             )}
             {escrow.map(e => (
-              <p key={e.id} className="text-[#0E1F1A]">
-                <span className="text-[#5A6B7D]">{e.type} · </span>
-                {formatCurrency(e.amount)} → {e.counterparty} · <StatusBadge status={e.status} />
-              </p>
+              <div key={e.id} className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[#0E1F1A]">
+                  <span className="text-[#5A6B7D]">{e.type} · </span>
+                  {formatCurrency(e.amount)} → {e.counterparty} · <StatusBadge status={e.status} />
+                </p>
+                {e.type === 'disbursement' && e.status === 'pending' && (
+                  <button
+                    type="button"
+                    disabled={disburseBusy}
+                    className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#0E1F1A] text-white hover:bg-[#1A3A2E] disabled:opacity-50"
+                    onClick={async () => {
+                      setDisburseBusy(true);
+                      try {
+                        await releaseEscrow(e.id, actor);
+                        toast.success('Purchase payment released — receipt on Payments / Documents; AfyaX notified');
+                      } catch (err: any) {
+                        toast.error(err?.response?.data?.message || err?.message || 'Disbursement failed');
+                      } finally {
+                        setDisburseBusy(false);
+                      }
+                    }}
+                  >
+                    {disburseBusy ? '…' : 'Complete purchase payment'}
+                  </button>
+                )}
+              </div>
             ))}
+            {escrow.some((e) => e.type === 'disbursement' && e.status === 'pending') && (
+              <p className="text-[11px] text-[#5A6B7D] leading-relaxed pt-1 border-t border-[#0E1F1A]/8">
+                Completing purchase payment releases the escrow hold, posts the supplier payment, and notifies AfyaX via the signed purchase webhook — no separate payment-submission screen.
+              </p>
+            )}
           </div>
         </section>
       )}

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import * as s from '../db/schema.js';
 import {
@@ -19,6 +19,9 @@ export const IOUX_WEBHOOK_EVENTS = [
   'iou.disbursed',
   'iou.payment_updated',
   'iou.settled',
+  'iou.overdue',
+  'iou.defaulted',
+  'iou.listing_cancelled',
 ] as const;
 
 export type IouxWebhookEvent = (typeof IOUX_WEBHOOK_EVENTS)[number];
@@ -26,6 +29,37 @@ export type IouxWebhookEvent = (typeof IOUX_WEBHOOK_EVENTS)[number];
 export function signOutboundWebhook(rawBody: string, secret: string, timestamp: string): string {
   const payload = `${timestamp}.${rawBody}`;
   return crypto.createHmac('sha256', secret).update(payload).digest('hex');
+}
+
+/**
+ * AfyaX / SMPLY Store outbound auth for /iou/purchase (and lifecycle).
+ * View-once credentials: Key id (X-Key-Id) + Secret (X-Api-Key), or HMAC with the secret.
+ * Env aliases: SMPLY_API_KEY / SMPLY_API_SECRET (Store integration key) or AFYAX_OUTBOUND_*.
+ */
+export function attachAfyaxOutboundAuth(
+  headers: Record<string, string>,
+  rawBody: string,
+  timestamp: string,
+): void {
+  const keyId = (
+    process.env.AFYAX_OUTBOUND_KEY_ID
+    || process.env.SMPLY_API_KEY
+    || process.env.AFYAX_WEBHOOK_KEY_ID
+    || ''
+  ).trim();
+  const secret = (
+    process.env.AFYAX_OUTBOUND_API_KEY
+    || process.env.SMPLY_API_SECRET
+    || process.env.AFYAX_WEBHOOK_API_KEY
+    || ''
+  ).trim();
+
+  if (keyId) headers['X-Key-Id'] = keyId;
+  if (secret) {
+    // Page offers both: send secret as X-Api-Key, and/or sign the body.
+    headers['X-Api-Key'] = secret;
+    headers['X-Signature'] = signOutboundWebhook(rawBody, secret, timestamp);
+  }
 }
 
 async function resolvePlatformOrgId(invoice: typeof s.invoices.$inferSelect): Promise<string | null> {
@@ -60,6 +94,19 @@ export async function buildInvoiceWebhookPayload(
     }
   }
 
+  const installments = await db.select().from(s.installmentSchedules)
+    .where(eq(s.installmentSchedules.invoiceId, inv.id))
+    .orderBy(asc(s.installmentSchedules.installmentNo));
+  const paymentRows = await db.select().from(s.paymentUpdates)
+    .where(eq(s.paymentUpdates.invoiceId, inv.id));
+  const latestDisbursement = paymentRows
+    .filter((p) => p.source === 'escrow_disbursement')
+    .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())[0];
+  const docs = await db.select().from(s.orgDocuments).where(eq(s.orgDocuments.invoiceId, inv.id));
+  const receiptDocs = docs
+    .filter((d) => d.docType === 'payment_receipt')
+    .map((d) => ({ id: d.id, fileUrl: d.fileUrl, uploadedAt: d.uploadedAt, orgId: d.orgId }));
+
   return {
     invoiceId: inv.id,
     iouRegistryId: inv.iouRegistryId,
@@ -86,6 +133,24 @@ export async function buildInvoiceWebhookPayload(
       status: asgn.status,
       spvOrgId: asgn.spvOrgId,
     } : null,
+    installmentSchedule: installments.map((row) => ({
+      installmentNo: row.installmentNo,
+      dueDate: row.dueDate,
+      amount: Number(row.amount),
+      interestAmount: Number(row.interestAmount || 0),
+      charges: Number(row.charges || 0),
+      paidAmount: Number(row.paidAmount || 0),
+      status: row.status,
+    })),
+    payment: latestDisbursement ? {
+      kind: 'disbursement',
+      amountPaid: Number(latestDisbursement.amountPaid),
+      outstandingBalance: Number(latestDisbursement.outstandingBalance),
+      reference: latestDisbursement.afyaxReference,
+      paymentMethod: latestDisbursement.paymentMethod,
+      receivedAt: latestDisbursement.receivedAt,
+    } : null,
+    receipts: receiptDocs,
     updatedAt: inv.updatedAt,
     ...extra,
   };
@@ -128,21 +193,37 @@ function buildAfyaxDeliveryPlan(
       console.warn('[webhook] no AfyaX purchase URL configured', cfg.activeEnvironment);
       return null;
     }
+    const eventId = `evt_${crypto.randomBytes(12).toString('hex')}`;
     const purchaseBody = buildAfyaxPurchasePayload(invoicePayload, extra, {
       defaultPaymentMethod: (process.env.AFYAX_DEFAULT_PAYMENT_METHOD as 'bank' | 'mpesa' | 'wallet') || 'bank',
       bankName: process.env.AFYAX_DEFAULT_BANK_NAME,
+      eventId,
     });
     if (!purchaseBody) return null;
     const rawBody = JSON.stringify(purchaseBody);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const secret = cfg.webhookSecret || process.env.IOUX_WEBHOOK_SECRET || '';
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-IOUX-Event': eventType,
+      'X-IOUX-Event-Id': eventId,
+      'X-IOUX-Timestamp': timestamp,
+    };
+    // R4 — IOUX envelope signature (shared IOUX_WEBHOOK_SECRET with AfyaX when used).
+    if (secret) headers['X-IOUX-Signature'] = signOutboundWebhook(rawBody, secret, timestamp);
+    // SMPLY Store integration key (view-once) — X-Key-Id + X-Api-Key / X-Signature.
+    attachAfyaxOutboundAuth(headers, rawBody, timestamp);
     return {
       targetUrl,
       rawBody,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-IOUX-Event': eventType,
+      headers,
+      storedPayload: {
+        format: 'afyax_purchase',
+        request: purchaseBody,
+        eventId,
+        iouRegistryId: invoicePayload.iouRegistryId,
       },
-      storedPayload: { format: 'afyax_purchase', request: purchaseBody, iouRegistryId: invoicePayload.iouRegistryId },
     };
   }
 
@@ -170,6 +251,7 @@ function buildAfyaxDeliveryPlan(
     'X-IOUX-Timestamp': timestamp,
   };
   if (secret) headers['X-IOUX-Signature'] = signOutboundWebhook(rawBody, secret, timestamp);
+  attachAfyaxOutboundAuth(headers, rawBody, timestamp);
   return {
     targetUrl: lifecycleUrl,
     rawBody,
@@ -206,6 +288,7 @@ function buildEnvelopeDeliveryPlan(
     'X-IOUX-Timestamp': timestamp,
   };
   if (signature) headers['X-IOUX-Signature'] = signature;
+  attachAfyaxOutboundAuth(headers, rawBody, timestamp);
   return { targetUrl, rawBody, headers, storedPayload: envelope };
 }
 
@@ -232,9 +315,15 @@ async function deliverWebhook(opts: {
 
   if (!plan) return;
 
+  const deliveryEventId = String(
+    (plan.storedPayload as { eventId?: string; event_id?: string }).eventId
+    || (plan.storedPayload as { event_id?: string }).event_id
+    || eventId,
+  );
+
   const [delivery] = await db.insert(s.webhookDeliveries).values({
     platformOrgId: opts.platformOrgId,
-    eventId,
+    eventId: deliveryEventId,
     eventType: opts.eventType,
     targetUrl: plan.targetUrl,
     payload: plan.storedPayload,
@@ -326,13 +415,12 @@ export async function retryWebhookDelivery(deliveryId: string): Promise<typeof s
     'X-IOUX-Event': row.eventType,
   };
 
-  if (!isAfyaxPurchase) {
-    const secret = cfg?.webhookSecret || process.env.IOUX_WEBHOOK_SECRET || process.env.AFYAX_WEBHOOK_SECRET || '';
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    headers['X-IOUX-Event-Id'] = row.eventId;
-    headers['X-IOUX-Timestamp'] = timestamp;
-    if (secret) headers['X-IOUX-Signature'] = signOutboundWebhook(rawBody, secret, timestamp);
-  }
+  const secret = cfg?.webhookSecret || process.env.IOUX_WEBHOOK_SECRET || process.env.AFYAX_WEBHOOK_SECRET || '';
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  headers['X-IOUX-Event-Id'] = row.eventId;
+  headers['X-IOUX-Timestamp'] = timestamp;
+  if (secret) headers['X-IOUX-Signature'] = signOutboundWebhook(rawBody, secret, timestamp);
+  attachAfyaxOutboundAuth(headers, rawBody, timestamp);
 
   try {
     const res = await fetch(row.targetUrl, { method: 'POST', headers, body: rawBody, signal: AbortSignal.timeout(15000) });

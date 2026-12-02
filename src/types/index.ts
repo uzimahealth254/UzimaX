@@ -206,6 +206,12 @@ export interface EscrowLeg {
   dueDate: string;
   status: EscrowStatus;
   paidAt?: string;
+  installmentCount?: number;
+  installmentsPaid?: number;
+  installmentsDue?: number;
+  installmentsRemaining?: number;
+  nextInstallmentDue?: string | null;
+  nextInstallmentAmount?: number | null;
 }
 
 export interface Payment {

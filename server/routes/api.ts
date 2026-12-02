@@ -43,7 +43,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import multer from 'multer';
-import { eq, and, desc, lt } from 'drizzle-orm';
+import { eq, and, desc, lt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import * as s from '../db/schema.js';
@@ -391,18 +391,30 @@ const partyUpsertSchema = z.object({
   kycStatus: z.enum(['pending', 'verified', 'rejected']).optional(),
   kycVerifiedAt: z.string().optional(),
   kycDocuments: z.array(kycDocumentSchema).optional(),
+  /** Prefer existing SMPLY wallet from AfyaX when present; IOUX still supports twin wallets for third parties. */
+  walletId: z.string().optional(),
+  wallet_id: z.string().optional(),
   metadata: z.record(z.unknown()).optional(),
 });
 
 apiRouter.post('/parties', apiKeyAuth, requireScope('parties:write'), validate(partyUpsertSchema), async (req, res, next) => {
   try {
     const { upsertIntegrationParty } = await import('../services/integrationParties.js');
-    const result = await upsertIntegrationParty(req.body, req.apiClient?.label);
+    const walletId = req.body.walletId || req.body.wallet_id;
+    const result = await upsertIntegrationParty({
+      ...req.body,
+      metadata: {
+        ...(req.body.metadata || {}),
+        ...(walletId ? { smplyWalletId: walletId } : {}),
+      },
+      walletId,
+    }, req.apiClient?.label);
     res.status(result.existing ? 200 : 201).json({
       id: result.id,
       uzimaPartyId: result.uzimaPartyId,
       organisationId: result.id,
       existing: result.existing,
+      walletId: result.walletId || null,
     });
   } catch (e) { next(e); }
 });
@@ -511,7 +523,17 @@ const invoiceCreateSchema = z.object({
   origin: z.enum(['buyer_posted', 'supplier_listed', 'api_upload']).optional(),
   interestRate: z.number().optional(),
   installmentSchedule: z.array(z.object({
-    installmentNo: z.number(),
+    installmentNo: z.number().optional(),
+    number: z.number().optional(),
+    dueDate: z.string(),
+    amount: z.number(),
+    interestAmount: z.number().nonnegative().optional(),
+    charges: z.number().nonnegative().optional(),
+  })).optional(),
+  /** AfyaX alias for installmentSchedule (R9) */
+  installments: z.array(z.object({
+    installmentNo: z.number().optional(),
+    number: z.number().optional(),
     dueDate: z.string(),
     amount: z.number(),
     interestAmount: z.number().nonnegative().optional(),
@@ -541,6 +563,36 @@ const invoiceCreateSchema = z.object({
     amount: z.number().optional(),
   })).optional(),
 });
+
+/** R9 — accept installmentSchedule or AfyaX `installments` alias ({ number | installmentNo, dueDate, amount }). */
+function normalizeInstallmentSchedule(body: {
+  installmentSchedule?: Array<{
+    installmentNo?: number;
+    number?: number;
+    dueDate: string;
+    amount: number;
+    interestAmount?: number;
+    charges?: number;
+  }>;
+  installments?: Array<{
+    installmentNo?: number;
+    number?: number;
+    dueDate: string;
+    amount: number;
+    interestAmount?: number;
+    charges?: number;
+  }>;
+}) {
+  const raw = body.installmentSchedule || body.installments;
+  if (!raw?.length) return undefined;
+  return raw.map((row, i) => ({
+    installmentNo: row.installmentNo ?? row.number ?? i + 1,
+    dueDate: row.dueDate,
+    amount: row.amount,
+    interestAmount: row.interestAmount,
+    charges: row.charges,
+  }));
+}
 
 apiRouter.post('/invoices', authenticateAny, validate(invoiceCreateSchema), async (req, res, next) => {
   try {
@@ -572,7 +624,7 @@ apiRouter.post('/invoices', authenticateAny, validate(invoiceCreateSchema), asyn
         faceValue: body.faceValue || body.amount,
         currency: body.currency, issueDate: body.issueDate, dueDate: body.dueDate,
         description: body.description, interestRate: body.interestRate,
-        installmentSchedule: body.installmentSchedule, origin: 'api_upload',
+        installmentSchedule: normalizeInstallmentSchedule(body), origin: 'api_upload',
         supportingDocs: body.supportingDocs,
         commitmentToPay: body.commitmentToPay,
         bankStandingOrderRef: body.bankStandingOrderRef,
@@ -609,7 +661,8 @@ apiRouter.post('/invoices', authenticateAny, validate(invoiceCreateSchema), asyn
       const result = await createBuyerOriginatedInvoice({
         buyerOrgId, supplierOrgId, invoiceNumber: body.invoiceNumber, poReference: body.poReference,
         faceValue: face, currency: body.currency, issueDate: body.issueDate, dueDate: body.dueDate,
-        description: body.description, interestRate: body.interestRate, installmentSchedule: body.installmentSchedule,
+        description: body.description, interestRate: body.interestRate,
+        installmentSchedule: normalizeInstallmentSchedule(body),
         supportingDocs: body.supportingDocs,
         commitmentToPay: body.commitmentToPay ?? true,
         bankStandingOrderRef: body.bankStandingOrderRef,
@@ -698,7 +751,7 @@ apiRouter.post('/external/invoices', apiKeyAuth, requireScope('invoices:write'),
         commitmentToPay: body.commitmentToPay ?? true,
         bankStandingOrderRef: body.bankStandingOrderRef,
         sourcePlatformOrgId,
-        installmentSchedule: body.installmentSchedule,
+        installmentSchedule: normalizeInstallmentSchedule(body),
         lineItems: body.lineItems,
         description: body.description,
       });
@@ -725,7 +778,7 @@ apiRouter.post('/external/invoices', apiKeyAuth, requireScope('invoices:write'),
       faceValue: face,
       currency: body.currency, issueDate: body.issueDate, dueDate: body.dueDate,
       description: body.description, interestRate: body.interestRate,
-      installmentSchedule: body.installmentSchedule, origin: 'api_upload',
+      installmentSchedule: normalizeInstallmentSchedule(body), origin: 'api_upload',
       supportingDocs: body.supportingDocs,
       commitmentToPay: body.commitmentToPay ?? true,
       bankStandingOrderRef: body.bankStandingOrderRef,
@@ -782,7 +835,7 @@ apiRouter.post('/ious', apiKeyAuth, requireScope('invoices:write'), validate(inv
       supportingDocs: body.supportingDocs,
       commitmentToPay: body.commitmentToPay ?? true,
       sourcePlatformOrgId,
-      installmentSchedule: body.installmentSchedule,
+      installmentSchedule: normalizeInstallmentSchedule(body),
       interestRate: body.interestRate,
       description: body.description,
       lineItems: body.lineItems,
@@ -791,6 +844,93 @@ apiRouter.post('/ious', apiKeyAuth, requireScope('invoices:write'), validate(inv
       invoiceId: result.invoice.id,
       iouRegistryId: result.invoice.iouRegistryId,
       status: result.invoice.status,
+    });
+  } catch (e) { next(e); }
+});
+
+/** R11 — update listedAmount while still listed / unsold */
+apiRouter.patch('/external/invoices/:invoiceId', apiKeyAuth, requireScope('invoices:write'), validate(z.object({
+  listedAmount: z.number().positive().optional(),
+})), async (req, res, next) => {
+  try {
+    const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, req.params.invoiceId)).limit(1);
+    if (!inv) throw new AppError(404, 'IOU_NOT_FOUND', 'Invoice not found');
+    const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.invoiceId, inv.id)).limit(1);
+    const sold = Boolean(asgn && ['active', 'settled', 'pending'].includes(asgn.status))
+      || ['assigned', 'disbursed', 'packaged', 'matured', 'settled'].includes(inv.status);
+    if (sold) {
+      throw new AppError(400, 'IOU_SOLD', 'Cannot update listing after SPV has accepted / purchased');
+    }
+    if (req.body.listedAmount == null) {
+      return res.json({ id: inv.id, iouRegistryId: inv.iouRegistryId, listedAmount: inv.listedAmount });
+    }
+    const listed = Number(req.body.listedAmount);
+    const face = Number(inv.faceValue);
+    if (!(listed > 0) || listed > face) {
+      throw new AppError(400, 'VALIDATION_FAILED', 'listedAmount must be > 0 and ≤ face value');
+    }
+    const outstanding = Number((inv.metadata as { outstandingBalance?: number } | null)?.outstandingBalance ?? face);
+    const capped = Math.min(listed, outstanding);
+    const [updated] = await db.update(s.invoices).set({
+      listedAmount: String(capped),
+      updatedAt: new Date(),
+    }).where(eq(s.invoices.id, inv.id)).returning();
+    await writeAudit({
+      actorEmail: req.apiClient?.label,
+      action: 'invoice.listed_amount_updated',
+      resourceType: 'invoice',
+      resourceId: inv.id,
+      details: { listedAmount: capped, previous: inv.listedAmount },
+    });
+    res.json({
+      id: updated.id,
+      iouRegistryId: updated.iouRegistryId,
+      listedAmount: Number(updated.listedAmount),
+      faceValue: Number(updated.faceValue),
+      listingStatus: updated.listingStatus,
+    });
+  } catch (e) { next(e); }
+});
+
+/** R11 — withdraw a listing before SPV acceptance */
+apiRouter.post('/external/invoices/:invoiceId/withdraw', apiKeyAuth, requireScope('invoices:write'), async (req, res, next) => {
+  try {
+    const { transitionInvoice } = await import('../services/core.js');
+    const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, req.params.invoiceId)).limit(1);
+    if (!inv) throw new AppError(404, 'IOU_NOT_FOUND', 'Invoice not found');
+    const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.invoiceId, inv.id)).limit(1);
+    const sold = Boolean(asgn && ['active', 'settled', 'pending'].includes(asgn.status))
+      || ['assigned', 'disbursed', 'packaged', 'matured', 'settled'].includes(inv.status);
+    if (sold) {
+      throw new AppError(400, 'IOU_SOLD', 'Cannot withdraw after SPV has accepted / purchased');
+    }
+    await db.update(s.invoices).set({
+      listingStatus: 'withdrawn',
+      updatedAt: new Date(),
+    }).where(eq(s.invoices.id, inv.id));
+    let status = inv.status;
+    try {
+      const result = await transitionInvoice(inv.id, 'cancelled', null, 'Listing withdrawn by partner (R11)');
+      status = result.status;
+    } catch {
+      // Some pre-sale statuses may not list cancelled — force status + webhook.
+      await db.update(s.invoices).set({ status: 'cancelled', updatedAt: new Date() }).where(eq(s.invoices.id, inv.id));
+      await db.insert(s.invoiceStatusHistory).values({
+        invoiceId: inv.id,
+        fromStatus: inv.status,
+        toStatus: 'cancelled',
+        changedBy: null,
+        reason: 'Listing withdrawn by partner (R11)',
+      });
+      const { emitPlatformWebhook } = await import('../services/platformWebhooks.js');
+      emitPlatformWebhook(inv.id, 'iou.listing_cancelled', { reason: 'partner_withdraw' });
+      status = 'cancelled';
+    }
+    res.json({
+      id: inv.id,
+      iouRegistryId: inv.iouRegistryId,
+      status,
+      listingStatus: 'withdrawn',
     });
   } catch (e) { next(e); }
 });
@@ -811,6 +951,7 @@ apiRouter.get('/invoices/:id', authenticate, async (req, res, next) => {
       .where(eq(s.installmentSchedules.invoiceId, inv.id))
       .orderBy(s.installmentSchedules.installmentNo);
     const docs = await db.select().from(s.orgDocuments).where(eq(s.orgDocuments.invoiceId, inv.id));
+    const payments = await db.select().from(s.paymentUpdates).where(eq(s.paymentUpdates.invoiceId, inv.id));
     const role = req.user!.role;
     const visibleDocs = role === 'admin' || role === 'spv'
       ? docs
@@ -819,6 +960,18 @@ apiRouter.get('/invoices/:id', authenticate, async (req, res, next) => {
       ...inv,
       statusHistory: history,
       installments,
+      payments: payments
+        .map((p) => ({
+          id: p.id,
+          source: p.source,
+          kind: p.source === 'escrow_disbursement' ? 'disbursement' : 'repayment',
+          amountPaid: p.amountPaid,
+          outstandingBalance: p.outstandingBalance,
+          paymentMethod: p.paymentMethod,
+          reference: p.afyaxReference,
+          receivedAt: p.receivedAt,
+        }))
+        .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()),
       documents: visibleDocs.map((d) => ({
         id: d.id,
         docType: d.docType,
@@ -879,7 +1032,32 @@ apiRouter.get('/ious/:iouRegistryId', authenticateAny, async (req, res, next) =>
     if (req.user) assertInvoiceAccess(req.user, inv);
     const history = await db.select().from(s.invoiceStatusHistory).where(eq(s.invoiceStatusHistory.invoiceId, inv.id));
     const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.invoiceId, inv.id)).limit(1);
-    res.json({ ...inv, statusHistory: history, assignment: asgn || null });
+    const offers = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.invoiceId, inv.id));
+    const orgs = await db.select().from(s.organisations);
+    const nameOf = (id: string) => orgs.find((o) => o.id === id)?.name || id;
+    const meta = (inv.metadata || {}) as { acceptedPurchasePrice?: number; acceptedDiscountBps?: number; outstandingBalance?: number };
+    res.json({
+      ...inv,
+      statusHistory: history,
+      assignment: asgn || null,
+      acceptedPurchasePrice: meta.acceptedPurchasePrice
+        ?? (asgn?.purchasePrice != null ? Number(asgn.purchasePrice) : null),
+      acceptedDiscountBps: meta.acceptedDiscountBps ?? inv.discountRateBps ?? null,
+      outstandingBalance: meta.outstandingBalance
+        ?? Number(inv.listedAmount ?? inv.faceValue),
+      offers: offers.map((o) => ({
+        id: o.id,
+        spvOrgId: o.spvOrgId,
+        spvName: nameOf(o.spvOrgId),
+        discountRateBps: o.discountRateBps,
+        discountRate: o.discountRateBps / 100,
+        purchasePrice: Number(o.purchasePrice),
+        faceValue: Number(o.faceValue),
+        status: o.status,
+        expiresAt: o.expiresAt,
+        createdAt: o.createdAt,
+      })),
+    });
   } catch (e) { next(e); }
 });
 
@@ -1048,7 +1226,13 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
   try {
     const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, req.body.invoiceId)).limit(1);
     if (!inv) throw new AppError(404, 'not_found', 'Invoice not found');
-    const [spv] = await db.select().from(s.organisations).where(eq(s.organisations.orgType, 'spv')).limit(1);
+    // Multi-SPV (finding 2.5): use the caller's SPV org when available.
+    let spvOrgId = req.user!.orgId;
+    if (req.user!.role === 'admin' || !spvOrgId) {
+      const [spv] = await db.select().from(s.organisations).where(eq(s.organisations.orgType, 'spv')).limit(1);
+      spvOrgId = spv?.id;
+    }
+    if (!spvOrgId) throw new AppError(500, 'config_error', 'SPV organisation not configured');
     const face = Number(inv.listedAmount ?? inv.faceValue);
     const tenor = computeTenorDays(inv.issueDate, inv.dueDate);
     const bps = req.body.discountRateBps ?? Math.round((req.body.discountRate || priceReceivable({ faceValue: face, tenorDays: tenor }).recommendedDiscount) * 100);
@@ -1063,7 +1247,7 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
     const purchasePrice = Math.round(face * (1 - bps / 10000));
     const [offer] = await db.insert(s.purchaseOffers).values({
       invoiceId: inv.id,
-      spvOrgId: spv!.id,
+      spvOrgId,
       discountRateBps: bps,
       tenorDays: tenor,
       purchasePrice: String(purchasePrice),
@@ -1072,12 +1256,22 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
       expiresAt: new Date(Date.now() + 7 * 86400000),
     }).returning();
     await db.update(s.invoices).set({ status: 'offer_received', updatedAt: new Date() }).where(eq(s.invoices.id, inv.id));
+    await writeAudit({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      action: 'offer.created',
+      resourceType: 'purchase_offer',
+      resourceId: offer.id,
+      orgId: req.user!.orgId,
+      details: { invoiceId: inv.id, discountRateBps: bps, purchasePrice },
+      ipAddress: req.ip,
+    });
     const iou = inv.iouRegistryId || inv.id;
     const discountPct = `${(bps / 100).toFixed(2)}%`;
     await notifyOrgUsers(inv.supplierOrgId, {
       type: 'offer_received',
       title: `Purchase offer on ${iou}`,
-      body: `Discount ${discountPct} · purchase price KES ${purchasePrice.toLocaleString()}`,
+      body: `Discount ${discountPct} · purchase price KES ${purchasePrice.toLocaleString()}. Open Opt-in / Offers inbox or the invoice to respond.`,
       referenceType: 'offer',
       referenceId: offer.id,
       emailHtml: templates.offerReceived(iou, discountPct, `KES ${purchasePrice.toLocaleString()}`),
@@ -1106,7 +1300,28 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
       respondedAt: new Date(),
     }).where(eq(s.purchaseOffers.id, offer.id));
     if (req.body.accept) {
-      await db.update(s.invoices).set({ status: 'offer_accepted', updatedAt: new Date() }).where(eq(s.invoices.id, offer.invoiceId));
+      // Finding 2.4/2.5 — accepted offer is authoritative; close competing pending offers.
+      await db.update(s.purchaseOffers).set({
+        status: 'superseded',
+        respondedAt: new Date(),
+      }).where(and(
+        eq(s.purchaseOffers.invoiceId, offer.invoiceId),
+        eq(s.purchaseOffers.status, 'pending'),
+      ));
+      const offerFace = Number(offer.faceValue);
+      const offerPrice = Number(offer.purchasePrice);
+      await db.update(s.invoices).set({
+        status: 'offer_accepted',
+        listedAmount: String(offerFace),
+        discountRateBps: offer.discountRateBps,
+        metadata: {
+          ...(inv.metadata as object || {}),
+          acceptedOfferId: offer.id,
+          acceptedPurchasePrice: offerPrice,
+          acceptedDiscountBps: offer.discountRateBps,
+        },
+        updatedAt: new Date(),
+      }).where(eq(s.invoices.id, offer.invoiceId));
       const [consent] = await db.insert(s.assignmentConsents).values({
         invoiceId: offer.invoiceId,
         buyerOrgId: inv.buyerOrgId,
@@ -1117,7 +1332,7 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
       await notifyOrgUsers(offer.spvOrgId, {
         type: 'offer_accepted',
         title: `Offer accepted: ${iou}`,
-        body: 'Supplier accepted your purchase offer — request buyer consent if needed',
+        body: `Supplier accepted purchase price KES ${offerPrice.toLocaleString()} (${(offer.discountRateBps / 100).toFixed(2)}% discount)`,
         referenceType: 'offer',
         referenceId: offer.id,
         emailHtml: templates.offerAccepted(iou),
@@ -1129,10 +1344,15 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
         body: 'An authorised signatory must complete OTP-verified assignment consent',
         referenceType: 'consent',
         referenceId: consent.id,
-        emailHtml: templates.consentRequired(iou, `KES ${Number(inv.faceValue).toLocaleString()}`),
+        emailHtml: templates.consentRequired(iou, `KES ${offerPrice.toLocaleString()}`),
         emailSubject: emailSubjects.consentRequired(iou),
       });
-      return res.json({ offer, consent });
+      return res.json({
+        offer: { ...offer, status: 'accepted', purchasePrice: String(offerPrice), faceValue: String(offerFace) },
+        consent,
+        acceptedPurchasePrice: offerPrice,
+        acceptedDiscountBps: offer.discountRateBps,
+      });
     }
     const iou = inv.iouRegistryId || inv.id;
     await notifyOrgUsers(offer.spvOrgId, {
@@ -1433,7 +1653,38 @@ apiRouter.post('/consents/:id/sign', authenticate, authorize('buyer', 'admin'), 
 // Escrow
 apiRouter.get('/escrow', authenticate, authorize('spv', 'admin'), async (_req, res, next) => {
   try {
-    res.json({ data: await db.select().from(s.escrowLegs) });
+    const legs = await db.select().from(s.escrowLegs);
+    const assignments = await db.select().from(s.assignments);
+    const asgnById = new Map(assignments.map((a) => [a.id, a]));
+    const invoiceIds = [...new Set(assignments.map((a) => a.invoiceId))];
+    const schedules = invoiceIds.length
+      ? await db.select().from(s.installmentSchedules).where(inArray(s.installmentSchedules.invoiceId, invoiceIds))
+      : [];
+    const byInvoice = new Map<string, typeof schedules>();
+    for (const row of schedules) {
+      const list = byInvoice.get(row.invoiceId) || [];
+      list.push(row);
+      byInvoice.set(row.invoiceId, list);
+    }
+    const data = legs.map((leg) => {
+      const asgn = asgnById.get(leg.assignmentId);
+      const rows = asgn ? (byInvoice.get(asgn.invoiceId) || []) : [];
+      const totalDue = rows.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+      const totalPaid = rows.reduce((sum, r) => sum + Number(r.paidAmount || 0), 0);
+      const nextOpen = rows
+        .filter((r) => Number(r.paidAmount || 0) < Number(r.amount || 0))
+        .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))[0];
+      return {
+        ...leg,
+        installmentCount: rows.length,
+        installmentsPaid: totalPaid,
+        installmentsDue: totalDue,
+        installmentsRemaining: Math.max(0, totalDue - totalPaid),
+        nextInstallmentDue: nextOpen?.dueDate || null,
+        nextInstallmentAmount: nextOpen ? Number(nextOpen.amount) : null,
+      };
+    });
+    res.json({ data });
   } catch (e) { next(e); }
 });
 
@@ -1448,6 +1699,47 @@ apiRouter.post('/escrow/:id/collect', authenticate, authorize('spv', 'admin'), a
   try {
     const leg = await collectEscrowLeg(req.params.id, req.user!.userId);
     res.json(leg);
+  } catch (e) { next(e); }
+});
+
+/** SMPLY STK deposit into the caller's org wallet */
+apiRouter.post('/wallets/me/deposits/stk', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), validate(z.object({
+  phoneNumber: z.string().min(9).max(20),
+  amount: z.number().positive().max(50_000_000),
+})), async (req, res, next) => {
+  try {
+    if (!req.user!.orgId) throw new AppError(400, 'no_org', 'User has no organisation');
+    const { initiateStkDeposit } = await import('../services/simplyPay.js');
+    const result = await initiateStkDeposit({
+      orgId: req.user!.orgId,
+      phoneNumber: req.body.phoneNumber,
+      amount: req.body.amount,
+    });
+    await writeAudit({
+      actorId: req.user!.userId,
+      action: 'wallet.stk_deposit',
+      resourceType: 'organisation',
+      resourceId: req.user!.orgId,
+      details: { amount: req.body.amount, depositId: result.id, simulated: result.simulated },
+    });
+    res.status(201).json(result);
+  } catch (e) { next(e); }
+});
+
+apiRouter.get('/wallets/me/deposits/stk/:depositId', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
+  try {
+    if (!req.user!.orgId) throw new AppError(400, 'no_org', 'User has no organisation');
+    const { getStkDepositStatus } = await import('../services/simplyPay.js');
+    res.json(await getStkDepositStatus({ orgId: req.user!.orgId, depositId: req.params.depositId }));
+  } catch (e) { next(e); }
+});
+
+/** Paybill business number + unique account for this org wallet */
+apiRouter.get('/wallets/me/deposits/paybill', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
+  try {
+    if (!req.user!.orgId) throw new AppError(400, 'no_org', 'User has no organisation');
+    const { getPaybillDepositInstructions } = await import('../services/simplyPay.js');
+    res.json(await getPaybillDepositInstructions(req.user!.orgId));
   } catch (e) { next(e); }
 });
 
@@ -2023,6 +2315,60 @@ apiRouter.get('/admin/audit', authenticate, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/** Scoped activity log — caller only sees their own actions (never other users). */
+apiRouter.get('/me/activity', authenticate, async (req, res, next) => {
+  try {
+    const userId = req.user!.userId;
+    const email = (req.user!.email || '').toLowerCase();
+    const rows = await db.select().from(s.auditLog).orderBy(desc(s.auditLog.createdAt)).limit(300);
+    const mine = rows.filter((row) =>
+      row.actorId === userId
+      || (email && (row.actorEmail || '').toLowerCase() === email),
+    );
+    res.json({
+      data: mine.map((row) => ({
+        id: row.id,
+        action: row.action,
+        resourceType: row.resourceType,
+        resourceId: row.resourceId,
+        ipAddress: row.ipAddress,
+        correlationId: row.correlationId,
+        createdAt: row.createdAt,
+        details: row.details,
+      })),
+    });
+  } catch (e) { next(e); }
+});
+
+/** Finding 2.16 — org-scoped activity for buyer/supplier/SPV portals (no cross-org leakage). */
+apiRouter.get('/org/activity', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
+  try {
+    const orgId = req.user!.orgId;
+    if (!orgId && req.user!.role !== 'admin') throw new AppError(400, 'no_org', 'User has no organisation');
+    let rows = await db.select().from(s.auditLog).orderBy(desc(s.auditLog.createdAt)).limit(500);
+    if (req.user!.role !== 'admin') {
+      rows = rows.filter((row) => row.orgId === orgId);
+    }
+    res.json({
+      data: rows.map((row) => ({
+        id: row.id,
+        actorEmail: row.actorEmail,
+        action: row.action,
+        resourceType: row.resourceType,
+        resourceId: row.resourceId,
+        ipAddress: row.ipAddress,
+        correlationId: row.correlationId,
+        createdAt: row.createdAt,
+        // Redact secrets-looking keys from details
+        details: Object.fromEntries(
+          Object.entries((row.details || {}) as Record<string, unknown>)
+            .filter(([k]) => !/secret|password|token|key|otp/i.test(k)),
+        ),
+      })),
+    });
+  } catch (e) { next(e); }
+});
+
 apiRouter.put('/admin/audit/retention', authenticate, authorize('admin'), requirePermission('audit.export'), validate(z.object({
   days: z.number().int().min(30).max(3650),
 })), async (req, res, next) => {
@@ -2315,7 +2661,7 @@ apiRouter.get('/buyers/:orgId/credit-risk', authenticate, authorize('buyer', 'sp
   } catch (e) { next(e); }
 });
 
-// AfyaX payment webhook
+// AfyaX payment webhook (accepts listed+unsold; R2 unix seconds already supported)
 apiRouter.post('/webhooks/payment-update', apiKeyAuth, requireScope('payments:write'), validate(z.object({
   invoiceId: z.string().uuid().optional(),
   iouRegistryId: z.string().optional(),
@@ -2324,7 +2670,11 @@ apiRouter.post('/webhooks/payment-update', apiKeyAuth, requireScope('payments:wr
   nextDueDate: z.string().optional(),
   paymentMethod: z.string().optional(),
   afyaxReference: z.string().optional(),
-  idempotencyKey: z.string().min(8).optional(),
+  idempotencyKey: z.string().min(8).max(128).optional(),
+  paymentDate: z.string().optional(),
+  payerReference: z.string().optional(),
+  collectedBy: z.string().optional(),
+  externalPaymentId: z.string().optional(),
 })), async (req, res, next) => {
   try {
     const raw = (req as typeof req & { rawBody?: string }).rawBody;
@@ -2356,6 +2706,8 @@ apiRouter.post('/webhooks/payment-update', apiKeyAuth, requireScope('payments:wr
           duplicate: true,
           invoiceId: dup.invoiceId,
           iouxTransactionId: dup.id,
+          outstandingBalance: Number(dup.outstandingBalance),
+          settled: Number(dup.outstandingBalance) <= 0,
           update: dup,
         });
       }
@@ -2366,6 +2718,100 @@ apiRouter.post('/webhooks/payment-update', apiKeyAuth, requireScope('payments:wr
     };
     const result = await applyPaymentUpdate(payload);
     res.json(result);
+  } catch (e) { next(e); }
+});
+
+/** R5 — vendor remits collections to SPV */
+apiRouter.post('/webhooks/remittance', apiKeyAuth, requireScope('payments:write'), validate(z.object({
+  supplierOrgId: z.string().uuid(),
+  remittedAt: z.string(),
+  amount: z.number().positive(),
+  reference: z.string().min(1),
+  idempotencyKey: z.string().min(8).max(128),
+  items: z.array(z.object({
+    iouRegistryId: z.string().optional(),
+    iouxTransactionId: z.string().uuid().optional(),
+    amount: z.number().positive(),
+  })).min(1),
+})), async (req, res, next) => {
+  try {
+    const raw = (req as typeof req & { rawBody?: string }).rawBody;
+    if (!raw) throw new AppError(401, 'invalid_signature', 'Missing raw request body for webhook signature');
+    verifyWebhookSignature(
+      raw,
+      req.headers['x-afyax-signature'] as string | undefined,
+      req.headers['x-afyax-timestamp'] as string | undefined,
+    );
+    const { recordRemittance } = await import('../services/remittance.js');
+    const result = await recordRemittance(req.body);
+    res.json(result);
+  } catch (e) { next(e); }
+});
+
+/** R7 — reverse a previously confirmed payment */
+apiRouter.post('/webhooks/payment-reversal', apiKeyAuth, requireScope('payments:write'), validate(z.object({
+  iouRegistryId: z.string().optional(),
+  originalIdempotencyKey: z.string().min(8),
+  amount: z.number().positive(),
+  outstandingBalance: z.number(),
+  reason: z.string().optional(),
+  idempotencyKey: z.string().min(8).max(128),
+})), async (req, res, next) => {
+  try {
+    const raw = (req as typeof req & { rawBody?: string }).rawBody;
+    if (!raw) throw new AppError(401, 'invalid_signature', 'Missing raw request body for webhook signature');
+    verifyWebhookSignature(
+      raw,
+      req.headers['x-afyax-signature'] as string | undefined,
+      req.headers['x-afyax-timestamp'] as string | undefined,
+    );
+    const { reversePayment } = await import('../services/remittance.js');
+    res.json(await reversePayment(req.body));
+  } catch (e) { next(e); }
+});
+
+/** R8 — payments IOUX holds for one IOU */
+apiRouter.get('/ious/:iouRegistryId/payments', apiKeyAuth, requireScope('payments:write'), async (req, res, next) => {
+  try {
+    const [inv] = await db.select().from(s.invoices)
+      .where(eq(s.invoices.iouRegistryId, req.params.iouRegistryId)).limit(1);
+    if (!inv) throw new AppError(404, 'IOU_NOT_FOUND', 'Invoice not found');
+    const rows = await db.select().from(s.paymentUpdates)
+      .where(eq(s.paymentUpdates.invoiceId, inv.id));
+    res.json({
+      iouRegistryId: inv.iouRegistryId,
+      outstandingBalance: (inv.metadata as { outstandingBalance?: number } | null)?.outstandingBalance
+        ?? Number(inv.listedAmount ?? inv.faceValue),
+      data: rows.map((p) => ({
+        iouxTransactionId: p.id,
+        idempotencyKey: p.afyaxReference,
+        amount: Number(p.amountPaid),
+        outstandingBalance: Number(p.outstandingBalance),
+        paymentDate: p.paymentDate,
+        payerReference: p.payerReference,
+        paymentMethod: p.paymentMethod,
+        remittanceStatus: p.remittanceStatus,
+        receivedAt: p.receivedAt,
+        source: p.source,
+      })),
+    });
+  } catch (e) { next(e); }
+});
+
+/** R5 — unremitted collections for a supplier */
+apiRouter.get('/suppliers/:supplierOrgId/collections', apiKeyAuth, requireScope('payments:write'), async (req, res, next) => {
+  try {
+    const status = String(req.query.status || 'unremitted');
+    const { listUnremittedCollections, sumUnremitted } = await import('../services/remittance.js');
+    if (status !== 'unremitted') {
+      throw new AppError(400, 'VALIDATION_FAILED', 'Only status=unremitted is supported');
+    }
+    const data = await listUnremittedCollections(req.params.supplierOrgId);
+    res.json({
+      supplierOrgId: req.params.supplierOrgId,
+      unremittedBalance: await sumUnremitted(req.params.supplierOrgId),
+      data,
+    });
   } catch (e) { next(e); }
 });
 
@@ -2481,21 +2927,393 @@ apiRouter.post('/pricing/quote', authenticate, validate(z.object({
 apiRouter.get('/payment-updates', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
   try {
     const role = req.user!.role;
+    const allInv = await db.select({
+      id: s.invoices.id,
+      iouRegistryId: s.invoices.iouRegistryId,
+      buyerOrgId: s.invoices.buyerOrgId,
+      supplierOrgId: s.invoices.supplierOrgId,
+      status: s.invoices.status,
+      listingStatus: s.invoices.listingStatus,
+    }).from(s.invoices);
+    const enrich = (rows: typeof s.paymentUpdates.$inferSelect[]) => {
+      const byId = new Map(allInv.map((i) => [i.id, i]));
+      return rows.map((p) => {
+        const inv = byId.get(p.invoiceId);
+        const isDisbursement = p.source === 'escrow_disbursement';
+        const isReversal = p.source === 'reversal' || Boolean(p.reversedAt);
+        const isFee = p.source === 'fee' || p.source === 'platform_fee';
+        let category: string = 'repayment';
+        let direction: 'credit' | 'debit' = 'credit';
+        if (isDisbursement) {
+          category = 'purchase_payment';
+          direction = role === 'supplier' ? 'credit' : 'debit';
+        } else if (isReversal) {
+          category = 'reversal';
+          direction = 'debit';
+        } else if (isFee) {
+          category = 'commission_fee';
+          direction = 'debit';
+        } else if (p.source === 'wallet_deposit' || p.source === 'stk_deposit' || p.source === 'paybill_deposit') {
+          category = 'deposit';
+          direction = 'credit';
+        } else if (p.source === 'withdrawal') {
+          category = 'withdrawal';
+          direction = 'debit';
+        } else {
+          // Buyer repayment / collection
+          category = 'repayment';
+          direction = role === 'buyer' ? 'debit' : 'credit';
+        }
+        return {
+          ...p,
+          iouRegistryId: inv?.iouRegistryId || null,
+          kind: isDisbursement ? 'disbursement' : 'repayment',
+          category,
+          direction,
+          signedAmount: direction === 'debit' ? -Math.abs(Number(p.amountPaid)) : Math.abs(Number(p.amountPaid)),
+        };
+      });
+    };
+    /** Finding 2.10 — surface platform/supplier fee postings alongside payments. */
+    const feeRowsToPayments = async (scopeInvoiceIds?: Set<string>, chargedOrgId?: string) => {
+      const fees = await db.select().from(s.feeLedger);
+      const asgns = await db.select().from(s.assignments);
+      const asgnById = new Map(asgns.map((a) => [a.id, a]));
+      const invById = new Map(allInv.map((i) => [i.id, i]));
+      return fees
+        .filter((f) => {
+          if (chargedOrgId && f.chargedToOrg !== chargedOrgId && role !== 'admin' && role !== 'spv') return false;
+          const asgn = f.assignmentId ? asgnById.get(f.assignmentId) : null;
+          if (!asgn) return false;
+          if (scopeInvoiceIds && !scopeInvoiceIds.has(asgn.invoiceId)) return false;
+          return true;
+        })
+        .map((f) => {
+          const asgn = asgnById.get(f.assignmentId!)!;
+          const inv = invById.get(asgn.invoiceId);
+          const amt = Number(f.amount);
+          return {
+            id: f.id,
+            invoiceId: asgn.invoiceId,
+            iouRegistryId: inv?.iouRegistryId || null,
+            source: 'platform_fee',
+            amountPaid: String(amt),
+            outstandingBalance: '0',
+            paymentMethod: 'fee',
+            afyaxReference: `fee:${f.id.slice(0, 8)}`,
+            receivedAt: f.createdAt,
+            kind: 'repayment',
+            category: 'commission_fee',
+            direction: 'debit' as const,
+            signedAmount: -Math.abs(amt),
+            status: f.status,
+          };
+        });
+    };
+
     if (role === 'admin' || role === 'spv') {
-      return res.json({ data: await db.select().from(s.paymentUpdates) });
+      const payments = enrich(await db.select().from(s.paymentUpdates));
+      const fees = await feeRowsToPayments();
+      return res.json({
+        data: [...payments, ...fees].sort(
+          (a, b) => new Date(String(b.receivedAt)).getTime() - new Date(String(a.receivedAt)).getTime(),
+        ),
+      });
     }
     const orgId = req.user!.orgId!;
-    let invs = await db.select().from(s.invoices).where(
-      role === 'buyer' ? eq(s.invoices.buyerOrgId, orgId) : eq(s.invoices.supplierOrgId, orgId),
+    let invs = allInv.filter((i) =>
+      role === 'buyer' ? i.buyerOrgId === orgId : i.supplierOrgId === orgId,
     );
-    // Suppliers only see repayment activity on sold / assigned receivables
+    // Suppliers: sold paper + disbursement/repayment activity
     if (role === 'supplier') {
-      const sold = new Set(['assigned', 'packaged', 'disbursed', 'matured', 'settled', 'sold']);
+      const sold = new Set(['pending_settlement', 'assigned', 'packaged', 'disbursed', 'matured', 'settled']);
       invs = invs.filter((i) => sold.has(i.status) || i.listingStatus === 'sold');
     }
     const ids = new Set(invs.map((i) => i.id));
     const rows = (await db.select().from(s.paymentUpdates)).filter((p) => ids.has(p.invoiceId));
-    res.json({ data: rows });
+    const payments = enrich(rows);
+    const fees = role === 'supplier'
+      ? await feeRowsToPayments(ids, orgId)
+      : [];
+    res.json({
+      data: [...payments, ...fees].sort(
+        (a, b) => new Date(String(b.receivedAt)).getTime() - new Date(String(a.receivedAt)).getTime(),
+      ),
+    });
+  } catch (e) { next(e); }
+});
+
+// ---- Manual / wallet payment intents + SimplyPay settlement controls ----
+apiRouter.get('/payment-intents', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
+  try {
+    const { listPaymentIntents } = await import('../services/paymentIntents.js');
+    const data = await listPaymentIntents({
+      role: req.user!.role,
+      orgId: req.user!.orgId,
+      invoiceId: typeof req.query.invoiceId === 'string' ? req.query.invoiceId : undefined,
+    });
+    res.json({ data });
+  } catch (e) { next(e); }
+});
+
+apiRouter.post('/payment-intents/manual', authenticate, authorize('buyer', 'supplier', 'admin'), validate(z.object({
+  invoiceId: z.string().uuid(),
+  amount: z.number().positive(),
+  bankReference: z.string().min(2),
+  notes: z.string().optional(),
+  kind: z.enum(['repayment', 'early_remittance']).optional(),
+})), async (req, res, next) => {
+  try {
+    const { submitManualPayment } = await import('../services/paymentIntents.js');
+    const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, req.body.invoiceId)).limit(1);
+    assertInvoiceAccess(req.user!, inv);
+    const row = await submitManualPayment({
+      invoiceId: req.body.invoiceId,
+      amount: req.body.amount,
+      bankReference: req.body.bankReference,
+      notes: req.body.notes,
+      actorId: req.user!.userId,
+      kind: req.body.kind,
+    });
+    res.status(201).json(row);
+  } catch (e) { next(e); }
+});
+
+apiRouter.post('/payment-intents/wallet', authenticate, authorize('buyer', 'admin'), validate(z.object({
+  invoiceId: z.string().uuid(),
+  amount: z.number().positive(),
+})), async (req, res, next) => {
+  try {
+    const { payWithWallet } = await import('../services/paymentIntents.js');
+    if (!req.user!.orgId) throw new AppError(400, 'no_org', 'Organisation required');
+    const result = await payWithWallet({
+      invoiceId: req.body.invoiceId,
+      amount: req.body.amount,
+      actorId: req.user!.userId,
+      payerOrgId: req.user!.orgId,
+    });
+    res.status(201).json(result);
+  } catch (e) { next(e); }
+});
+
+apiRouter.post('/payment-intents/:id/confirm', authenticate, authorize('supplier', 'spv', 'admin'), validate(z.object({
+  accept: z.boolean(),
+  notes: z.string().optional(),
+})), async (req, res, next) => {
+  try {
+    const { confirmPaymentIntent } = await import('../services/paymentIntents.js');
+    const row = await confirmPaymentIntent({
+      intentId: req.params.id,
+      accept: req.body.accept,
+      actorId: req.user!.userId,
+      notes: req.body.notes,
+    });
+    res.json(row);
+  } catch (e) { next(e); }
+});
+
+apiRouter.get('/settlement/automation', authenticate, authorize('spv', 'admin'), async (_req, res, next) => {
+  try {
+    const { getSettlementAutomation, simplyPayStatusCard } = await import('../services/simplyPay.js');
+    res.json({ ...(await getSettlementAutomation()), status: simplyPayStatusCard() });
+  } catch (e) { next(e); }
+});
+
+apiRouter.put('/settlement/automation', authenticate, authorize('admin'), validate(z.object({
+  autoDisburse: z.boolean().optional(),
+  autoCollect: z.boolean().optional(),
+  killSwitch: z.boolean().optional(),
+})), async (req, res, next) => {
+  try {
+    const { setSettlementAutomation } = await import('../services/simplyPay.js');
+    const row = await setSettlementAutomation(req.body, req.user!.userId);
+    await writeAudit({
+      actorId: req.user!.userId,
+      action: 'settlement.automation_updated',
+      resourceType: 'platform_settings',
+      resourceId: 'settlement_automation',
+      details: req.body,
+      ipAddress: req.ip,
+    });
+    res.json(row);
+  } catch (e) { next(e); }
+});
+
+apiRouter.post('/settlement/link-wallet/:orgId', authenticate, authorize('admin', 'spv'), async (req, res, next) => {
+  try {
+    const { ensurePspWallet } = await import('../services/simplyPay.js');
+    const [org] = await db.select().from(s.organisations).where(eq(s.organisations.id, req.params.orgId)).limit(1);
+    if (!org) throw new AppError(404, 'not_found', 'Organisation not found');
+    const linked = await ensurePspWallet(org.id, { orgName: org.name, externalRef: org.uzimaPartyId });
+    res.json(linked);
+  } catch (e) { next(e); }
+});
+
+/** Org wallets + SMPLY link status (admin/spv settlement desk). */
+apiRouter.get('/settlement/wallets', authenticate, authorize('admin', 'spv'), async (_req, res, next) => {
+  try {
+    const orgs = await db.select({
+      id: s.organisations.id,
+      name: s.organisations.name,
+      orgType: s.organisations.orgType,
+      uzimaPartyId: s.organisations.uzimaPartyId,
+      status: s.organisations.status,
+    }).from(s.organisations);
+    const wallets = await db.select().from(s.wallets);
+    const byOrg = new Map(wallets.map((w) => [w.orgId, w]));
+    const data = orgs
+      .filter((o) => ['buyer', 'supplier', 'spv'].includes(o.orgType))
+      .map((o) => {
+        const w = byOrg.get(o.id);
+        return {
+          orgId: o.id,
+          name: o.name,
+          orgType: o.orgType,
+          uzimaPartyId: o.uzimaPartyId,
+          orgStatus: o.status,
+          walletId: w?.id || null,
+          localBalance: w ? Number(w.balance) : 0,
+          currency: w?.currency || 'KES',
+          pspProvider: w?.pspProvider || null,
+          pspWalletId: w?.pspWalletId || null,
+          pspUserId: w?.pspAccountKey || null,
+          pspStatus: w?.pspStatus || 'unlinked',
+          pspLinkedAt: w?.pspLinkedAt || null,
+          hasAccountKey: Boolean(w?.pspApiKeyId),
+        };
+      })
+      .sort((a, b) => a.orgType.localeCompare(b.orgType) || a.name.localeCompare(b.name));
+    res.json({ data });
+  } catch (e) { next(e); }
+});
+
+/** Current org: local ledger + SMPLY link/balance (works even when simulated ledger is off). */
+apiRouter.get('/settlement/my-wallet', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
+  try {
+    if (!req.user!.orgId && req.user!.role !== 'admin') {
+      throw new AppError(400, 'no_org', 'Organisation required');
+    }
+    const orgId = req.user!.orgId;
+    if (!orgId) {
+      return res.json({
+        orgId: null,
+        local: null,
+        psp: null,
+        simplyPay: (await import('../services/simplyPay.js')).simplyPayStatusCard(),
+      });
+    }
+    const wallet = await getOrCreateWallet(orgId);
+    const { getWalletBalance, simplyPayConfigured, simplyPayStatusCard } = await import('../services/simplyPay.js');
+    let pspBalance: { simulated: boolean; balance: number; currency: string; pspWalletId: string | null } | null = null;
+    if (simplyPayConfigured() && wallet.pspStatus === 'linked') {
+      try {
+        pspBalance = await getWalletBalance(orgId);
+      } catch {
+        pspBalance = null;
+      }
+    }
+    res.json({
+      orgId,
+      local: {
+        walletId: wallet.id,
+        balance: Number(wallet.balance),
+        currency: wallet.currency || 'KES',
+      },
+      psp: {
+        status: wallet.pspStatus || 'unlinked',
+        provider: wallet.pspProvider,
+        walletId: wallet.pspWalletId,
+        userId: wallet.pspAccountKey,
+        linkedAt: wallet.pspLinkedAt,
+        hasAccountKey: Boolean(wallet.pspApiKeyId),
+        balance: pspBalance?.balance ?? null,
+        balanceSimulated: pspBalance?.simulated ?? null,
+      },
+      simplyPay: simplyPayStatusCard(),
+    });
+  } catch (e) { next(e); }
+});
+
+/** SMPLY Pay → IOUX event webhook (HMAC delivery verification). */
+apiRouter.post('/webhooks/simplypay', async (req, res, next) => {
+  try {
+    const {
+      verifySimplyPayWebhookSignature,
+      simplyPayConfigured,
+      openSecret,
+    } = await import('../services/simplyPay.js');
+    const raw = (req as typeof req & { rawBody?: string }).rawBody || JSON.stringify(req.body || {});
+    const eventType = String(req.headers['x-event-type'] || req.body?.type || req.body?.event || 'unknown');
+    const signature = req.headers['x-signature'] as string | undefined;
+    const timestamp = req.headers['x-timestamp'] as string | undefined;
+    const nonce = req.headers['x-nonce'] as string | undefined;
+    const pathForSig = '/api/v1/webhooks/simplypay';
+
+    // Prefer per-wallet webhook secret when wallet_id is present; else env fallback.
+    let webhookSecret: string | null = process.env.SIMPLYPAY_WEBHOOK_SECRET || null;
+    const walletId = req.body?.wallet_id || req.body?.source_wallet_id || req.body?.depositor_wallet_id;
+    if (walletId) {
+      const [w] = await db.select().from(s.wallets).where(eq(s.wallets.pspWalletId, String(walletId))).limit(1);
+      const opened = openSecret(w?.pspWebhookSecretEnc);
+      if (opened) webhookSecret = opened;
+    }
+
+    const ok = verifySimplyPayWebhookSignature(raw, signature, timestamp, nonce, pathForSig, webhookSecret);
+    if (simplyPayConfigured() && webhookSecret && !ok) {
+      throw new AppError(401, 'invalid_signature', 'SMPLY Pay webhook signature invalid');
+    }
+
+    const event = req.body || {};
+    const reference = String(
+      event.reference
+      || event.transfer_id
+      || event.ledger_entry_id
+      || event.escrow_id
+      || event.payment_request_id
+      || nonce
+      || '',
+    );
+
+    await writeAudit({
+      action: 'simplypay.webhook',
+      resourceType: 'webhook',
+      resourceId: reference || null,
+      details: { eventType, body: event },
+      ipAddress: req.ip,
+    });
+
+    // Map transfer.completed with IOUX-style reference (iouRegistryId / invoice id in reference field)
+    if (eventType === 'transfer.completed' && event.reference) {
+      const ref = String(event.reference);
+      const amountPaid = Number(event.amount || 0);
+      if (amountPaid > 0) {
+        const looksLikeIou = ref.startsWith('IOU') || ref.includes('IOUX');
+        if (looksLikeIou) {
+          try {
+            await applyPaymentUpdate({
+              iouRegistryId: ref.match(/IOU[A-Z0-9-]+/i)?.[0],
+              amountPaid,
+              outstandingBalance: 0,
+              paymentMethod: 'simplypay_transfer',
+              afyaxReference: String(event.transfer_id || ref),
+              source: 'simplypay',
+            });
+          } catch {
+            // Non-IOU references are audit-only
+          }
+        }
+      }
+    }
+
+    res.json({ ok: true, eventType });
+  } catch (e) { next(e); }
+});
+
+apiRouter.get('/settlement/simplypay/smoke', authenticate, authorize('admin'), async (_req, res, next) => {
+  try {
+    const { smokeTestPartnerAuth, simplyPayStatusCard } = await import('../services/simplyPay.js');
+    const smoke = await smokeTestPartnerAuth();
+    res.json({ status: simplyPayStatusCard(), smoke });
   } catch (e) { next(e); }
 });
 
@@ -2795,7 +3613,8 @@ apiRouter.put('/admin/integrations/:platformOrgId', authenticate, authorize('adm
       webhookSecret: req.body.webhookSecret ?? existing?.webhookSecret ?? crypto.randomBytes(24).toString('hex'),
       activeEnvironment: req.body.activeEnvironment ?? existing?.activeEnvironment ?? 'sandbox',
       enabledEvents: req.body.enabledEvents ?? existing?.enabledEvents ?? [
-        'iou.created', 'iou.status_changed', 'iou.assigned', 'iou.acquired', 'iou.payment_updated', 'iou.settled',
+        'iou.created', 'iou.status_changed', 'iou.assigned', 'iou.acquired', 'iou.disbursed',
+        'iou.payment_updated', 'iou.settled', 'iou.overdue', 'iou.defaulted', 'iou.listing_cancelled',
       ],
       isActive: req.body.isActive ?? existing?.isActive ?? true,
       updatedAt: new Date(),

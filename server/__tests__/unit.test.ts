@@ -11,7 +11,7 @@ import {
   weightedAvgDiscountBps,
   weightedAvgTenorDays,
 } from '../lib/packageMetrics.ts';
-import { signOutboundWebhook } from '../services/platformWebhooks.ts';
+import { attachAfyaxOutboundAuth, signOutboundWebhook } from '../services/platformWebhooks.ts';
 import { verifyWebhookSignature, webhookTimestampToMs } from '../lib/security.ts';
 import {
   buildAfyaxPurchasePayload,
@@ -96,6 +96,20 @@ describe('outbound webhook signing', () => {
     const sig = signOutboundWebhook('{"a":1}', 'test-secret', '1234567890');
     expect(sig).toMatch(/^[a-f0-9]{64}$/);
     expect(signOutboundWebhook('{"a":1}', 'test-secret', '1234567890')).toBe(sig);
+  });
+
+  it('attaches SMPLY Store key id + api key + signature', () => {
+    const prevId = process.env.AFYAX_OUTBOUND_KEY_ID;
+    const prevSecret = process.env.AFYAX_OUTBOUND_API_KEY;
+    process.env.AFYAX_OUTBOUND_KEY_ID = 'ikid_test';
+    process.env.AFYAX_OUTBOUND_API_KEY = 'iks_test_secret';
+    const headers: Record<string, string> = {};
+    attachAfyaxOutboundAuth(headers, '{"x":1}', '1700000000');
+    expect(headers['X-Key-Id']).toBe('ikid_test');
+    expect(headers['X-Api-Key']).toBe('iks_test_secret');
+    expect(headers['X-Signature']).toBe(signOutboundWebhook('{"x":1}', 'iks_test_secret', '1700000000'));
+    process.env.AFYAX_OUTBOUND_KEY_ID = prevId;
+    process.env.AFYAX_OUTBOUND_API_KEY = prevSecret;
   });
 });
 

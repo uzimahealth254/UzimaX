@@ -233,8 +233,45 @@ export const wallets = pgTable('wallets', {
   orgId: uuid('org_id').notNull().references(() => organisations.id).unique(),
   balance: numeric('balance', { precision: 15, scale: 2 }).notNull().default('0'),
   currency: text('currency').notNull().default('KES'),
+  /** simplypay | simulated | null */
+  pspProvider: text('psp_provider'),
+  pspWalletId: text('psp_wallet_id'),
+  /** SMPLY Pay partner account user_id */
+  pspAccountKey: text('psp_account_key'),
+  /** Per-account API key id (X-Api-Key-Id) — not the partner key */
+  pspApiKeyId: text('psp_api_key_id'),
+  /** AES-GCM sealed account API secret */
+  pspApiKeySecretEnc: text('psp_api_key_secret_enc'),
+  /** AES-GCM sealed webhook delivery secret for this account */
+  pspWebhookSecretEnc: text('psp_webhook_secret_enc'),
+  /** unlinked | linked | error */
+  pspStatus: text('psp_status').default('unlinked'),
+  pspLinkedAt: timestamp('psp_linked_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Manual / wallet / PSP payment intents awaiting confirmation or settlement. */
+export const paymentIntents = pgTable('payment_intents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  kind: text('kind').notNull().default('repayment'),
+  channel: text('channel').notNull().default('manual_bank'),
+  amount: numeric('amount', { precision: 15, scale: 2 }).notNull(),
+  currency: text('currency').notNull().default('KES'),
+  status: text('status').notNull().default('pending_confirmation'),
+  bankReference: text('bank_reference'),
+  pspReference: text('psp_reference'),
+  submittedBy: uuid('submitted_by').references(() => users.id),
+  confirmedBy: uuid('confirmed_by').references(() => users.id),
+  notes: text('notes'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  invoiceIdx: index('payment_intents_invoice_idx').on(t.invoiceId),
+  statusIdx: index('payment_intents_status_idx').on(t.status),
+}));
 
 export const walletTransactions = pgTable('wallet_transactions', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -332,7 +369,42 @@ export const paymentUpdates = pgTable('payment_updates', {
   nextDueDate: date('next_due_date'),
   paymentMethod: text('payment_method'),
   afyaxReference: text('afyax_reference'),
+  /** Buyer actual payment date (may precede report) */
+  paymentDate: date('payment_date'),
+  payerReference: text('payer_reference'),
+  collectedBy: text('collected_by'),
+  externalPaymentId: text('external_payment_id'),
+  /** n_a | unremitted | remitted | reversed */
+  remittanceStatus: text('remittance_status').default('n_a'),
+  remittedAt: timestamp('remitted_at', { withTimezone: true }),
+  remittanceId: uuid('remittance_id'),
+  reversedAt: timestamp('reversed_at', { withTimezone: true }),
+  reversalOf: uuid('reversal_of'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Vendor → SPV hand-over of collections (servicer model R5). */
+export const remittances = pgTable('remittances', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  supplierOrgId: uuid('supplier_org_id').notNull().references(() => organisations.id),
+  remittedAt: date('remitted_at').notNull(),
+  amount: numeric('amount', { precision: 15, scale: 2 }).notNull(),
+  reference: text('reference').notNull(),
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  status: text('status').notNull().default('recorded'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const remittanceItems = pgTable('remittance_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  remittanceId: uuid('remittance_id').notNull().references(() => remittances.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  iouRegistryId: text('iou_registry_id'),
+  paymentUpdateId: uuid('payment_update_id').references(() => paymentUpdates.id),
+  amount: numeric('amount', { precision: 15, scale: 2 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const notifications = pgTable('notifications', {

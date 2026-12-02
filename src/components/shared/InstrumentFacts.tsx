@@ -22,15 +22,27 @@ export type InstrumentDoc = {
   uploadedAt: string;
 };
 
+export type PaymentRow = {
+  id: string;
+  source: string;
+  kind: string;
+  amountPaid: string | number;
+  outstandingBalance: string | number;
+  paymentMethod?: string | null;
+  reference?: string | null;
+  receivedAt: string;
+};
+
 type Detail = {
   lineItems?: { description?: string; name?: string; quantity?: number; unitPrice?: number; amount?: number }[] | null;
   installments?: InstallmentRow[];
   documents?: InstrumentDoc[];
+  payments?: PaymentRow[];
 };
 
 const DOC_LABEL: Record<string, string> = {
   purchase_note: 'Purchase note',
-  payment_receipt: 'Payment receipt',
+  payment_receipt: 'Payment / disbursement receipt',
   assignment_letter: 'Assignment letter',
 };
 
@@ -129,9 +141,43 @@ export function RegistryPdfButton({ invoiceId }: { invoiceId: string }) {
   );
 }
 
+export function PaymentsTable({ rows }: { rows: PaymentRow[] }) {
+  if (!rows.length) {
+    return <p className="text-xs text-[#5A6B7D]">No disbursements or repayments recorded on this IOU yet.</p>;
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="min-w-full text-xs">
+        <thead>
+          <tr className="text-left text-[10px] uppercase tracking-wide text-[#5A6B7D]">
+            <th className="py-1 pr-3">When</th>
+            <th className="py-1 pr-3">Kind</th>
+            <th className="py-1 pr-3">Amount</th>
+            <th className="py-1 pr-3">Outstanding</th>
+            <th className="py-1 pr-3">Method</th>
+            <th className="py-1">Reference</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className="border-t border-[#0E1F1A]/8">
+              <td className="py-1.5 pr-3 font-mono">{formatDate(row.receivedAt)}</td>
+              <td className="py-1.5 pr-3 capitalize">{row.kind || row.source}</td>
+              <td className="py-1.5 pr-3 font-mono font-semibold">{formatCurrency(Number(row.amountPaid))}</td>
+              <td className="py-1.5 pr-3 font-mono">{formatCurrency(Number(row.outstandingBalance))}</td>
+              <td className="py-1.5 pr-3">{row.paymentMethod || '—'}</td>
+              <td className="py-1.5 font-mono break-anywhere">{row.reference || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function DocumentLinks({ docs }: { docs: InstrumentDoc[] }) {
   if (!docs.length) {
-    return <p className="text-xs text-[#5A6B7D]">No purchase note or receipt has been filed on this IOU yet. A purchase note is created when the receivable is assigned. A receipt is created when a repayment is recorded.</p>;
+    return <p className="text-xs text-[#5A6B7D]">No purchase note or receipt filed yet. A purchase note is created on assignment; a disbursement receipt on SPV release; a repayment receipt when a buyer payment is recorded.</p>;
   }
   return (
     <ul className="space-y-1.5">

@@ -4,6 +4,7 @@ import { api } from '@/lib/apiClient';
 import { useAuth } from '@/contexts/AuthContext';
 import PageHeader from '@/components/layout/PageHeader';
 import DataTable from '@/components/shared/DataTable';
+import SignaturePad from '@/components/shared/SignaturePad';
 import { toast } from 'sonner';
 
 type Capacity = 'maker' | 'checker' | 'both';
@@ -14,11 +15,28 @@ export default function SignatoriesPage({ embedded = false }: { embedded?: boole
   const [roleTitle, setRoleTitle] = useState('Director');
   const [capacity, setCapacity] = useState<Capacity>('checker');
   const [nominateUserId, setNominateUserId] = useState('');
+  const [drawForId, setDrawForId] = useState<string | null>(null);
+
+  const saveSpecimen = async (signatoryId: string, file: Blob | File, filename = 'signature.png') => {
+    const fd = new FormData();
+    fd.append('file', file, filename);
+    fd.append('docType', 'specimen_signature');
+    const { data: doc } = await api.post('/documents/upload', fd);
+    await api.patch(`/signatories/${signatoryId}`, { specimenSigUrl: doc.fileUrl });
+    toast.success('Specimen signature saved');
+    qc.invalidateQueries({ queryKey: ['signatories'] });
+  };
 
   const { data: signatories = [], isLoading } = useQuery({
     queryKey: ['signatories'],
     queryFn: async () => (await api.get('/signatories')).data.data as Array<{
-      id: string; userId: string; roleTitle: string | null; capacity?: string; isActive: boolean | null; createdAt: string;
+      id: string;
+      userId: string;
+      roleTitle: string | null;
+      capacity?: string;
+      isActive: boolean | null;
+      createdAt: string;
+      specimenSigUrl?: string | null;
     }>,
   });
 
@@ -77,7 +95,7 @@ export default function SignatoriesPage({ embedded = false }: { embedded?: boole
       {!embedded && (
         <PageHeader
           title="Maker / checker signatories"
-          subtitle="A signatory is an authorised person. Approval is an email code, not a pasted signature image. Documents show the signatory only when this record is active."
+          subtitle="OTP still authorises actions. Upload a specimen signature image to stamp purchase notes and payment receipts."
         />
       )}
 
@@ -165,10 +183,58 @@ export default function SignatoriesPage({ embedded = false }: { embedded?: boole
                     </button>
                   ),
                 },
+                {
+                  key: 'sig',
+                  header: 'Signature',
+                  render: (row) => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0E1F1A] cursor-pointer min-h-[32px]">
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          className="sr-only"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              await saveSpecimen(row.id, file, file.name);
+                            } catch (err: any) {
+                              toast.error(err.response?.data?.message || 'Upload failed');
+                            }
+                          }}
+                        />
+                        {row.specimenSigUrl ? 'Replace' : 'Upload'}
+                      </label>
+                      <button
+                        type="button"
+                        className="text-[11px] font-bold underline text-[#0E1F1A] min-h-[32px]"
+                        onClick={(e) => { e.stopPropagation(); setDrawForId(drawForId === row.id ? null : row.id); }}
+                      >
+                        Draw
+                      </button>
+                    </div>
+                  ),
+                },
               ]}
             />
           )}
         </div>
+        {drawForId && (
+          <div className="mt-3 rounded-lg border border-[#0E1F1A]/10 bg-[#f7faf6] p-3">
+            <p className="text-[11px] font-semibold text-[#5A6B7D] mb-2">Draw specimen signature</p>
+            <SignaturePad
+              onSave={async (blob) => {
+                try {
+                  await saveSpecimen(drawForId, blob);
+                  setDrawForId(null);
+                } catch (err: any) {
+                  toast.error(err.response?.data?.message || 'Could not save drawing');
+                }
+              }}
+            />
+          </div>
+        )}
       </section>
     </div>
   );

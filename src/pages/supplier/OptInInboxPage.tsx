@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/hooks/usePlatformData';
 import { useActor } from '@/hooks/useActor';
@@ -9,11 +10,11 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { computeTenorDays, priceReceivable } from '@/lib/pricing';
 import { api } from '@/lib/apiClient';
 import { toast } from 'sonner';
-import { HandCoins } from 'lucide-react';
+import { HandCoins, Send } from 'lucide-react';
 
 export default function OptInInboxPage() {
   const { user } = useAuth();
-  const { optIns, invoices, respondToOptIn } = useData();
+  const { optIns, invoices, offers, respondToOptIn, respondToOffer } = useData();
   const actor = useActor();
   const [declineId, setDeclineId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -37,6 +38,13 @@ export default function OptInInboxPage() {
   const mine = optIns.filter(o => o.supplierId === user?.organisationId);
   const pending = mine.filter(o => o.status === 'pending');
   const history = mine.filter(o => o.status !== 'pending');
+  const pendingOffers = offers.filter(
+    (o) => o.supplierId === user?.organisationId && o.status === 'pending',
+  );
+  const [offerModal, setOfferModal] = useState<{ offerId: string; accept: boolean } | null>(null);
+  const [offerOtp, setOfferOtp] = useState('');
+  const [offerOtpHint, setOfferOtpHint] = useState<string | null>(null);
+  const [offerBusy, setOfferBusy] = useState(false);
 
   const confirmOpt = useMemo(
     () => pending.find(o => o.id === confirmId) || null,
@@ -51,9 +59,36 @@ export default function OptInInboxPage() {
     [invoices, confirmOpt],
   );
 
+  const confirmLinkedOffer = useMemo(() => {
+    if (!confirmOpt) return null;
+    return offers.find(
+      (off) => off.invoiceId === confirmOpt.invoiceId && (off.status === 'pending' || off.status === 'accepted'),
+    ) || null;
+  }, [confirmOpt, offers]);
+
   useEffect(() => {
     if (!confirmOpt || !(listedForPreview > 0)) {
       setQuote(null);
+      return;
+    }
+    // Finding 2.4 — when an SPV offer is linked, show that price (not formula re-quote).
+    if (confirmLinkedOffer) {
+      const offerPrice = Number(confirmLinkedOffer.offerPrice);
+      const face = Number(confirmLinkedOffer.faceValue || listedForPreview);
+      const discountPct = Number(confirmLinkedOffer.discountRate);
+      setQuote({
+        recommendedDiscount: discountPct,
+        tenorDays: Number((confirmLinkedOffer as { tenorDays?: number; tenor?: number }).tenorDays
+          ?? (confirmLinkedOffer as { tenor?: number }).tenor
+          ?? 0),
+        offerPrice,
+        discountAmount: Math.max(0, face - offerPrice),
+        supplierFeeShare: 0,
+        netProceeds: offerPrice,
+        currency: 'KES',
+        pricingBasis: `Authoritative SPV offer from ${confirmLinkedOffer.spvName || 'SPV'} — ${(discountPct).toFixed(2)}% of face.`,
+        withinBand: true,
+      });
       return;
     }
     const issueDate = confirmOpt.issueDate || new Date().toISOString().slice(0, 10);
@@ -70,7 +105,7 @@ export default function OptInInboxPage() {
       if (!cancelled) setQuote(null);
     });
     return () => { cancelled = true; };
-  }, [confirmOpt, listedForPreview, linkedInvoice?.buyerId]);
+  }, [confirmOpt, listedForPreview, linkedInvoice?.buyerId, confirmLinkedOffer]);
 
   const requestOtp = async (id: string) => {
     try {
@@ -126,12 +161,92 @@ export default function OptInInboxPage() {
     }
   };
 
+  const requestOfferOtp = async (offerId: string) => {
+    try {
+      const { data } = await api.post(`/offers/${offerId}/request-otp`);
+      setOfferOtpHint(data?.demoHint || null);
+      toast.success('OTP sent');
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Could not send OTP');
+    }
+  };
+
+  const handleOfferResponse = async () => {
+    if (!offerModal) return;
+    setOfferBusy(true);
+    try {
+      await respondToOffer(
+        offerModal.offerId,
+        offerModal.accept,
+        offerModal.accept ? offerOtp.trim() : undefined,
+      );
+      toast.success(offerModal.accept ? 'Offer accepted' : 'Offer declined');
+      setOfferModal(null);
+      setOfferOtp('');
+      setOfferOtpHint(null);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Offer response failed');
+    } finally {
+      setOfferBusy(false);
+    }
+  };
+
   return (
     <div className="portal-page animate-fade-in">
       <PageHeader
-        title="Opt-in / Sell inbox"
-        subtitle="Buyer-posted IOUs waiting for you to sell the receivable to the SPV"
+        title="Opt-in & offers inbox"
+        subtitle="Buyer-posted opt-ins and SPV purchase offers waiting for your response"
       />
+
+      {pendingOffers.length > 0 && (
+        <section className="portal-section mb-3">
+          <header className="portal-section__head">
+            <div className="flex items-center gap-1.5">
+              <Send size={13} className="text-[#0E1F1A]" />
+              <div>
+                <h2 className="portal-section__title">Pending SPV offers</h2>
+                <p className="portal-section__desc">{pendingOffers.length} offer{pendingOffers.length === 1 ? '' : 's'} awaiting your accept / decline</p>
+              </div>
+            </div>
+          </header>
+          <div className="divide-y divide-[#0E1F1A]/8">
+            {pendingOffers.map((offer) => (
+              <div key={offer.id} className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <Link to={`/supplier/invoices/${offer.invoiceId}`} className="font-mono text-xs font-semibold text-[#0E1F1A] hover:underline">
+                    {offer.iouRegistryId}
+                  </Link>
+                  <p className="text-[11px] text-[#5A6B7D]">
+                    {offer.spvName} · {offer.discountRate}% · {formatCurrency(offer.offerPrice)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5 shrink-0">
+                  <StatusBadge status={offer.status} />
+                  <button
+                    type="button"
+                    className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#0E1F1A] text-white hover:bg-[#1A3A2E]"
+                    onClick={() => {
+                      setOfferModal({ offerId: offer.id, accept: true });
+                      setOfferOtp('');
+                      setOfferOtpHint(null);
+                      void requestOfferOtp(offer.id);
+                    }}
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-[32px] px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#0E1F1A]/15 text-[#0E1F1A] hover:bg-[#f7faf6]"
+                    onClick={() => setOfferModal({ offerId: offer.id, accept: false })}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {pending.length === 0 ? (
         <div className="portal-empty">
@@ -146,7 +261,13 @@ export default function OptInInboxPage() {
           {pending.map(o => {
             const busy = busyId === o.id;
             const tenorDays = o.issueDate && o.dueDate ? computeTenorDays(o.issueDate, o.dueDate) : 90;
-            const quote = priceReceivable({ faceValue: Number(o.amount) || 0, tenorDays });
+            const linkedOffer = offers.find(
+              (off) => off.invoiceId === o.invoiceId && (off.status === 'pending' || off.status === 'accepted'),
+            );
+            const formula = priceReceivable({ faceValue: Number(o.amount) || 0, tenorDays });
+            // Finding 2.4 — accepted/pending SPV offer price is authoritative when present.
+            const displayPrice = linkedOffer ? Number(linkedOffer.offerPrice) : formula.offerPrice;
+            const displayDiscount = linkedOffer ? Number(linkedOffer.discountRate) : formula.recommendedDiscount;
             return (
               <section key={o.id} className="portal-section">
                 <div className="px-3 py-2.5 space-y-2.5">
@@ -163,9 +284,15 @@ export default function OptInInboxPage() {
                       <p className="font-mono font-bold text-[#0E1F1A] mt-0.5">{formatCurrency(o.amount)}</p>
                     </div>
                     <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/6 p-2">
-                      <p className="text-[10px] font-semibold text-[#5A6B7D]">Indicative proceeds (full)</p>
-                      <p className="font-mono font-bold text-[#0E1F1A] mt-0.5">{formatCurrency(quote.offerPrice)}</p>
-                      <p className="text-[10px] text-[#5A6B7D] mt-0.5">~{quote.recommendedDiscount}% discount · {quote.tenorDays}d</p>
+                      <p className="text-[10px] font-semibold text-[#5A6B7D]">
+                        {linkedOffer ? 'Agreed offer proceeds' : 'Indicative proceeds (full)'}
+                      </p>
+                      <p className="font-mono font-bold text-[#0E1F1A] mt-0.5">{formatCurrency(displayPrice)}</p>
+                      <p className="text-[10px] text-[#5A6B7D] mt-0.5">
+                        {linkedOffer
+                          ? `${displayDiscount}% discount · ${linkedOffer.spvName || 'SPV'} offer`
+                          : `~${displayDiscount}% discount · ${formula.tenorDays}d (formula)`}
+                      </p>
                     </div>
                     <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/6 p-2 col-span-2 sm:col-span-1">
                       <p className="text-[10px] font-semibold text-[#5A6B7D]">Notified</p>
@@ -178,7 +305,11 @@ export default function OptInInboxPage() {
                       disabled={busy}
                       onClick={() => {
                         setConfirmId(o.id);
-                        setSellAmount(String(o.amount || ''));
+                        // Finding 2.4 — sell amount = offer face (gross), not formula face alone.
+                        const faceFromOffer = linkedOffer
+                          ? Number((linkedOffer as { faceValue?: number }).faceValue ?? o.amount ?? 0)
+                          : 0;
+                        setSellAmount(String(faceFromOffer > 0 ? faceFromOffer : (o.amount || '')));
                         setOtp('');
                         setOtpHint(null);
                         void requestOtp(o.id);
@@ -322,6 +453,36 @@ export default function OptInInboxPage() {
           </div>
         </div>
       )}
+
+      <ConfirmationModal
+        open={!!offerModal}
+        title={offerModal?.accept ? 'Accept SPV offer?' : 'Decline SPV offer?'}
+        description={
+          offerModal?.accept
+            ? 'Accepting is binding and may open buyer consent. Enter the OTP sent to your email.'
+            : 'The SPV will be notified that you declined this purchase offer.'
+        }
+        confirmLabel={offerBusy ? '…' : offerModal?.accept ? 'Accept offer' : 'Decline offer'}
+        cancelLabel="Cancel"
+        onCancel={() => { setOfferModal(null); setOfferOtp(''); setOfferOtpHint(null); }}
+        onConfirm={() => void handleOfferResponse()}
+      >
+        {offerModal?.accept && (
+          <div className="space-y-2 text-left mt-2">
+            <label className="block text-[10px] font-semibold text-[#5A6B7D]">OTP</label>
+            <input
+              className="field-input font-mono tracking-widest"
+              value={offerOtp}
+              onChange={(e) => setOfferOtp(e.target.value)}
+              placeholder="Enter code"
+            />
+            {offerOtpHint && <p className="text-[11px] font-mono text-[#5A6B7D]">Demo hint: {offerOtpHint}</p>}
+            <button type="button" className="text-[11px] font-bold underline" onClick={() => offerModal && void requestOfferOtp(offerModal.offerId)}>
+              Resend OTP
+            </button>
+          </div>
+        )}
+      </ConfirmationModal>
     </div>
   );
 }

@@ -2,6 +2,11 @@
 
 **Purpose:** This document describes the **complete visual and interaction language** of the IOU Exchange (IOUX) product so another Cursor agent can **reuse the same theme** on a different platform (new product name, different domain) without inventing a new look.
 
+> **Sharing with another Cursor?** Prefer the self-contained pack:  
+> **[`IOUX_UIUX_CURSOR_SHARE_PACK.md`](./IOUX_UIUX_CURSOR_SHARE_PACK.md)**  
+> It includes a paste-ready agent prompt, product-world worksheet, portable CSS/component recipes, UX behavior rules, page recipes, identity rules, and a ship checklist — so the other chat does **not** need this repo.  
+> Use *this* file when you want exhaustive construction measurements (nav math, clip-paths, shadow catalog). Use the share pack when you want a single attachment that can drive a full UI/UX upgrade.
+
 **Source of truth in this repo:**
 - Portal theme: `src/index.css`, `tailwind.config.ts`
 - Marketing theme: `src/styles/uzima-marketing.css`
@@ -17,6 +22,7 @@
 4. Recreate the **CSS utility classes** (or copy `index.css` portal layer) before building pages.
 5. Prefer **solid surfaces** over glassmorphism; prefer **dense operational UI** over dashboard clutter.
 6. For **how headers, yellows, shadows, shapes, lines, and cuts are actually built**, skip to **PART B (§23+)** — construction bible only; still obey §0 + PART C when choosing assets.
+7. If attaching only one file to another agent, attach **`IOUX_UIUX_CURSOR_SHARE_PACK.md`**.
 
 ---
 

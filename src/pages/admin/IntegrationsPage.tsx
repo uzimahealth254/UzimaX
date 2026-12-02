@@ -36,6 +36,134 @@ type IntegrationRow = {
   } | null;
 };
 
+type SettlementWalletRow = {
+  orgId: string;
+  name: string;
+  orgType: string;
+  uzimaPartyId: string;
+  localBalance: number;
+  currency: string;
+  pspStatus: string;
+  pspWalletId: string | null;
+  hasAccountKey: boolean;
+};
+
+function SettlementWalletsPanel() {
+  const qc = useQueryClient();
+  const [linking, setLinking] = useState<string | null>(null);
+  const [smoking, setSmoking] = useState(false);
+
+  const walletsQ = useQuery({
+    queryKey: ['settlement-wallets'],
+    queryFn: async () => (await api.get('/settlement/wallets')).data.data as SettlementWalletRow[],
+  });
+
+  const linkOne = async (orgId: string) => {
+    setLinking(orgId);
+    try {
+      const { data } = await api.post(`/settlement/link-wallet/${orgId}`);
+      toast.success(data.simulated ? 'Local wallet ready (SMPLY off)' : `Linked · ${data.pspWalletId || 'ok'}`);
+      qc.invalidateQueries({ queryKey: ['settlement-wallets'] });
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Link failed');
+    } finally {
+      setLinking(null);
+    }
+  };
+
+  const linkAllUnlinked = async () => {
+    const rows = (walletsQ.data || []).filter((r) => r.pspStatus !== 'linked');
+    for (const row of rows) {
+      // eslint-disable-next-line no-await-in-loop
+      await linkOne(row.orgId);
+    }
+  };
+
+  const smoke = async () => {
+    setSmoking(true);
+    try {
+      const { data } = await api.get('/settlement/simplypay/smoke');
+      if (data.smoke?.ok) toast.success(data.smoke.message);
+      else toast.error(data.smoke?.message || 'Smoke failed');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Smoke failed');
+    } finally {
+      setSmoking(false);
+    }
+  };
+
+  return (
+    <div className="px-3 pb-3 border-t border-[#0E1F1A]/8 pt-3 mt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div>
+          <p className="text-xs font-bold text-[#0E1F1A]">Organisation wallets (SPV / buyer / supplier)</p>
+          <p className="text-[10px] text-[#5A6B7D]">
+            One SMPLY wallet per org. Fund the <strong>SPV</strong> wallet for disbursement demos.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary text-[11px]" disabled={smoking} onClick={() => void smoke()}>
+            {smoking ? 'Testing…' : 'Test partner HMAC'}
+          </button>
+          <button type="button" className="btn-secondary text-[11px]" disabled={Boolean(linking)} onClick={() => void linkAllUnlinked()}>
+            Link all unlinked
+          </button>
+        </div>
+      </div>
+      <DataTable
+        data={walletsQ.data || []}
+        emptyMessage={walletsQ.isLoading ? 'Loading…' : 'No buyer/supplier/SPV organisations yet'}
+        getRowKey={(r) => r.orgId}
+        columns={[
+          {
+            key: 'org',
+            header: 'Organisation',
+            primary: true,
+            render: (r) => (
+              <div>
+                <p className="font-semibold text-xs">{r.name}</p>
+                <p className="font-mono text-[10px] text-[#5A6B7D]">{r.uzimaPartyId}</p>
+              </div>
+            ),
+          },
+          { key: 'type', header: 'Type', render: (r) => r.orgType },
+          {
+            key: 'local',
+            header: 'Local ledger',
+            render: (r) => <span className="font-mono text-xs">{r.currency} {r.localBalance.toLocaleString()}</span>,
+          },
+          {
+            key: 'psp',
+            header: 'SMPLY',
+            render: (r) => (
+              <div>
+                <StatusBadge status={r.pspStatus} />
+                {r.pspWalletId && (
+                  <p className="font-mono text-[9px] text-[#5A6B7D] mt-0.5 break-anywhere">{r.pspWalletId.slice(0, 12)}…</p>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'act',
+            header: '',
+            render: (r) => (
+              <button
+                type="button"
+                className="text-[11px] font-bold text-[#0E1F1A] underline"
+                disabled={linking === r.orgId}
+                onClick={() => void linkOne(r.orgId)}
+              >
+                {linking === r.orgId ? 'Linking…' : r.pspStatus === 'linked' ? 'Re-check' : 'Link wallet'}
+              </button>
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
 export default function IntegrationsPage() {
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -161,12 +289,98 @@ export default function IntegrationsPage() {
 
   const pipeline = activityQ.data?.pipeline;
 
+  const settlementQ = useQuery({
+    queryKey: ['settlement-automation'],
+    queryFn: async () => (await api.get('/settlement/automation')).data as {
+      autoDisburse: boolean;
+      autoCollect: boolean;
+      killSwitch: boolean;
+      simplyPayMode: string;
+      simplyPayConfigured: boolean;
+      status: {
+        mode: string;
+        configured: boolean;
+        baseUrl: string | null;
+        hasApiKey: boolean;
+        hasWebhookSecret: boolean;
+      };
+    },
+  });
+  const [settlementSaving, setSettlementSaving] = useState(false);
+
+  const saveSettlement = async (patch: { autoDisburse?: boolean; autoCollect?: boolean; killSwitch?: boolean }) => {
+    setSettlementSaving(true);
+    try {
+      await api.put('/settlement/automation', patch);
+      toast.success('Settlement controls updated');
+      qc.invalidateQueries({ queryKey: ['settlement-automation'] });
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Update failed');
+    } finally {
+      setSettlementSaving(false);
+    }
+  };
+
   return (
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="AfyaX & platform integrations"
-        subtitle="Webhook URLs, secrets, delivery log, and pipeline activity for Sule to connect AfyaX"
+        subtitle="Webhook URLs, secrets, SimplyPay settlement controls, and pipeline activity"
       />
+
+      {settlementQ.data && (
+        <section className="portal-section mb-4">
+          <header className="portal-section__head">
+            <div>
+              <h2 className="portal-section__title">SimplyPay / settlement automation</h2>
+              <p className="portal-section__desc">
+                Mode <span className="font-mono">{settlementQ.data.status.mode}</span>
+                {' · '}
+                {settlementQ.data.status.configured ? 'partner key present' : 'simulated ledger (keys not set)'}
+                {settlementQ.data.status.baseUrl ? ` · ${settlementQ.data.status.baseUrl}` : ''}
+                {' · '}
+                <a href="https://smplypay.com/docs/api-reference" target="_blank" rel="noreferrer" className="underline">
+                  API docs
+                </a>
+              </p>
+            </div>
+          </header>
+          <div className="grid gap-3 sm:grid-cols-3 px-3 pb-3">
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                disabled={settlementSaving}
+                checked={settlementQ.data.autoDisburse}
+                onChange={(e) => void saveSettlement({ autoDisburse: e.target.checked })}
+              />
+              Auto-disburse enabled
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                disabled={settlementSaving}
+                checked={settlementQ.data.autoCollect}
+                onChange={(e) => void saveSettlement({ autoCollect: e.target.checked })}
+              />
+              Auto-collect repayments
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#8A2E2E]">
+              <input
+                type="checkbox"
+                disabled={settlementSaving}
+                checked={settlementQ.data.killSwitch}
+                onChange={(e) => void saveSettlement({ killSwitch: e.target.checked })}
+              />
+              Kill switch (pause disbursements)
+            </label>
+          </div>
+          <p className="text-[10px] text-[#5A6B7D] px-3 pb-3">
+            Inbound SimplyPay webhook: <code className="font-mono">POST /api/v1/webhooks/simplypay</code>.
+            Configure <code className="font-mono">SIMPLYPAY_*</code> env vars (see <code className="font-mono">docs/SIMPLYPAY.md</code>).
+          </p>
+          <SettlementWalletsPanel />
+        </section>
+      )}
 
       {pipeline && (
         <div className="portal-metrics mb-4">

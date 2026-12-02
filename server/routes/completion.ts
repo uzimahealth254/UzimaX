@@ -378,6 +378,7 @@ completionRouter.post('/external/opt-ins', apiKeyAuth, requireScope('invoices:wr
   decision: z.enum(['accept', 'decline']),
   actorEmail: z.string().email(),
   listedAmount: z.number().positive().optional(),
+  offerId: z.string().uuid().optional(),
   declineReason: z.string().optional(),
   evidence: z.string().max(2000).optional(),
 })), async (req, res, next) => {
@@ -395,34 +396,225 @@ completionRouter.post('/external/opt-ins', apiKeyAuth, requireScope('invoices:wr
       eq(s.users.status, 'active'),
     )).limit(1);
     if (!actor) throw new AppError(403, 'actor_not_authorised', 'actorEmail must be an active user of the supplier organisation');
+
+    // Prefer explicit offer accept when AfyaX passes offerId (finding 2.1 / 2.5).
+    if (req.body.offerId) {
+      const [offer] = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.id, req.body.offerId)).limit(1);
+      if (!offer || offer.invoiceId !== inv.id) throw new AppError(404, 'not_found', 'Offer not found for this IOU');
+      if (offer.status !== 'pending' && offer.status !== 'accepted') {
+        throw new AppError(400, 'invalid_state', `Offer is ${offer.status}`);
+      }
+      if (req.body.decision === 'decline') {
+        await db.update(s.purchaseOffers).set({ status: 'declined', respondedAt: new Date() })
+          .where(eq(s.purchaseOffers.id, offer.id));
+        await writeAudit({
+          actorId: actor.id, actorEmail: actor.email, action: 'offer.api_decline',
+          resourceType: 'purchase_offer', resourceId: offer.id,
+          details: { via: 'partner_api', evidence: req.body.evidence || null },
+        });
+        return res.json({ iouRegistryId: inv.iouRegistryId, decision: 'decline', offerId: offer.id, status: inv.status });
+      }
+      await db.update(s.purchaseOffers).set({ status: 'accepted', respondedAt: new Date() })
+        .where(eq(s.purchaseOffers.id, offer.id));
+      await db.update(s.purchaseOffers).set({ status: 'superseded', respondedAt: new Date() })
+        .where(and(eq(s.purchaseOffers.invoiceId, inv.id), eq(s.purchaseOffers.status, 'pending')));
+      await db.update(s.invoices).set({
+        listedAmount: String(offer.faceValue),
+        discountRateBps: offer.discountRateBps,
+        metadata: {
+          ...(inv.metadata as object || {}),
+          acceptedOfferId: offer.id,
+          acceptedPurchasePrice: Number(offer.purchasePrice),
+          acceptedDiscountBps: offer.discountRateBps,
+        },
+        updatedAt: new Date(),
+      }).where(eq(s.invoices.id, inv.id));
+    }
+
     const [opt] = await db.select().from(s.optIns).where(and(
       eq(s.optIns.invoiceId, inv.id),
       eq(s.optIns.status, 'pending'),
     )).limit(1);
-    if (!opt) throw new AppError(400, 'invalid_state', 'No pending supplier opt-in for this IOU');
-    const result = await respondToOptIn(
-      opt.id,
-      req.body.decision === 'accept',
-      actor.id,
-      req.body.declineReason,
-      req.body.listedAmount,
-    );
+    if (!opt && !req.body.offerId) {
+      throw new AppError(400, 'invalid_state', 'No pending supplier opt-in for this IOU');
+    }
+    let result: Awaited<ReturnType<typeof respondToOptIn>> | null = null;
+    if (opt) {
+      result = await respondToOptIn(
+        opt.id,
+        req.body.decision === 'accept',
+        actor.id,
+        req.body.declineReason,
+        req.body.listedAmount,
+      );
+    } else if (req.body.decision === 'accept' && req.body.offerId) {
+      // Offer-only path: create assignment from accepted offer without a pending opt-in row.
+      const { createAssignment } = await import('../services/core.js');
+      const [offer] = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.id, req.body.offerId)).limit(1);
+      const asgn = await createAssignment({
+        invoiceId: inv.id,
+        type: 'negotiated_offer',
+        actorId: actor.id,
+        offerId: offer?.id,
+        discountBps: offer?.discountRateBps,
+      });
+      result = { optIn: null as never, assignment: asgn };
+    }
     await writeAudit({
       actorId: actor.id,
       actorEmail: actor.email,
       action: 'opt_in.api',
       resourceType: 'invoice',
       resourceId: inv.id,
-      details: { decision: req.body.decision, evidence: req.body.evidence || null, via: 'partner_api' },
+      details: {
+        decision: req.body.decision,
+        evidence: req.body.evidence || null,
+        via: 'partner_api',
+        offerId: req.body.offerId || null,
+      },
     });
     const [updated] = await db.select().from(s.invoices).where(eq(s.invoices.id, inv.id)).limit(1);
     res.json({
       iouRegistryId: inv.iouRegistryId,
       status: updated?.status,
       decision: req.body.decision,
-      assignmentId: result.assignment && typeof result.assignment === 'object' && 'id' in result.assignment
-        ? result.assignment.id
+      offerId: req.body.offerId || null,
+      acceptedPurchasePrice: (updated?.metadata as { acceptedPurchasePrice?: number } | null)?.acceptedPurchasePrice ?? null,
+      assignmentId: result?.assignment && typeof result.assignment === 'object' && 'id' in result.assignment
+        ? (result.assignment as { id: string }).id
         : null,
+    });
+  } catch (e) { next(e); }
+});
+
+/** Finding 2.5 — partner lists offers on an IOU */
+completionRouter.get('/external/ious/:iouRegistryId/offers', apiKeyAuth, requireScope('invoices:read'), async (req, res, next) => {
+  try {
+    const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.iouRegistryId, req.params.iouRegistryId)).limit(1);
+    if (!inv) throw new AppError(404, 'IOU_NOT_FOUND', 'Invoice not found');
+    const callerOrg = req.apiClient!.orgId;
+    if (callerOrg !== inv.sourcePlatformOrgId && callerOrg !== inv.supplierOrgId && !req.apiClient!.scopes.includes('*')) {
+      throw new AppError(403, 'forbidden', 'This API key is not authorised for this IOU');
+    }
+    const offers = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.invoiceId, inv.id));
+    const orgs = await db.select().from(s.organisations);
+    const nameOf = (id: string) => orgs.find((o) => o.id === id)?.name || id;
+    res.json({
+      iouRegistryId: inv.iouRegistryId,
+      faceValue: Number(inv.faceValue),
+      listedAmount: inv.listedAmount != null ? Number(inv.listedAmount) : Number(inv.faceValue),
+      data: offers.map((o) => ({
+        id: o.id,
+        spvOrgId: o.spvOrgId,
+        spvName: nameOf(o.spvOrgId),
+        discountRateBps: o.discountRateBps,
+        discountRate: o.discountRateBps / 100,
+        purchasePrice: Number(o.purchasePrice),
+        faceValue: Number(o.faceValue),
+        tenorDays: o.tenorDays,
+        status: o.status,
+        expiresAt: o.expiresAt,
+        createdAt: o.createdAt,
+        respondedAt: o.respondedAt,
+      })),
+    });
+  } catch (e) { next(e); }
+});
+
+/** Finding 2.5 — partner accepts/rejects an offer on the supplier's behalf */
+completionRouter.post('/external/offers/:offerId/respond', apiKeyAuth, requireScope('invoices:write'), validate(z.object({
+  decision: z.enum(['accept', 'decline']),
+  actorEmail: z.string().email(),
+  declineReason: z.string().optional(),
+  evidence: z.string().max(2000).optional(),
+})), async (req, res, next) => {
+  try {
+    const [offer] = await db.select().from(s.purchaseOffers).where(eq(s.purchaseOffers.id, req.params.offerId)).limit(1);
+    if (!offer) throw new AppError(404, 'not_found', 'Offer not found');
+    const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, offer.invoiceId)).limit(1);
+    if (!inv) throw new AppError(404, 'IOU_NOT_FOUND', 'Invoice not found');
+    const callerOrg = req.apiClient!.orgId;
+    if (callerOrg !== inv.sourcePlatformOrgId && callerOrg !== inv.supplierOrgId) {
+      throw new AppError(403, 'forbidden', 'This API key is not authorised for this IOU');
+    }
+    const [actor] = await db.select().from(s.users).where(and(
+      eq(s.users.email, req.body.actorEmail.toLowerCase()),
+      eq(s.users.orgId, inv.supplierOrgId),
+      eq(s.users.status, 'active'),
+    )).limit(1);
+    if (!actor) throw new AppError(403, 'actor_not_authorised', 'actorEmail must be an active supplier user');
+    if (offer.status !== 'pending') throw new AppError(400, 'invalid_state', `Offer is ${offer.status}`);
+
+    if (req.body.decision === 'decline') {
+      await db.update(s.purchaseOffers).set({ status: 'declined', respondedAt: new Date() })
+        .where(eq(s.purchaseOffers.id, offer.id));
+      await writeAudit({
+        actorId: actor.id, actorEmail: actor.email, action: 'offer.api_decline',
+        resourceType: 'purchase_offer', resourceId: offer.id,
+        details: { via: 'partner_api', reason: req.body.declineReason || null },
+      });
+      return res.json({
+        offerId: offer.id,
+        iouRegistryId: inv.iouRegistryId,
+        decision: 'decline',
+        status: 'declined',
+      });
+    }
+
+    await db.update(s.purchaseOffers).set({ status: 'accepted', respondedAt: new Date() })
+      .where(eq(s.purchaseOffers.id, offer.id));
+    await db.update(s.purchaseOffers).set({ status: 'superseded', respondedAt: new Date() })
+      .where(and(eq(s.purchaseOffers.invoiceId, inv.id), eq(s.purchaseOffers.status, 'pending')));
+    await db.update(s.invoices).set({
+      status: 'offer_accepted',
+      listedAmount: String(offer.faceValue),
+      discountRateBps: offer.discountRateBps,
+      metadata: {
+        ...(inv.metadata as object || {}),
+        acceptedOfferId: offer.id,
+        acceptedPurchasePrice: Number(offer.purchasePrice),
+        acceptedDiscountBps: offer.discountRateBps,
+      },
+      updatedAt: new Date(),
+    }).where(eq(s.invoices.id, inv.id));
+
+    const { createAssignment } = await import('../services/core.js');
+    let assignmentId: string | null = null;
+    try {
+      const asgn = await createAssignment({
+        invoiceId: inv.id,
+        type: 'negotiated_offer',
+        actorId: actor.id,
+        offerId: offer.id,
+        discountBps: offer.discountRateBps,
+      });
+      assignmentId = asgn.id;
+    } catch (err) {
+      // Commitment-to-pay may still be required — leave as offer_accepted for consent path.
+      console.warn('[external/offers] assignment deferred', err instanceof Error ? err.message : err);
+    }
+
+    await writeAudit({
+      actorId: actor.id, actorEmail: actor.email, action: 'offer.api_accept',
+      resourceType: 'purchase_offer', resourceId: offer.id,
+      details: {
+        via: 'partner_api',
+        purchasePrice: Number(offer.purchasePrice),
+        discountRateBps: offer.discountRateBps,
+        assignmentId,
+        evidence: req.body.evidence || null,
+      },
+    });
+
+    const [updated] = await db.select().from(s.invoices).where(eq(s.invoices.id, inv.id)).limit(1);
+    res.json({
+      offerId: offer.id,
+      iouRegistryId: inv.iouRegistryId,
+      decision: 'accept',
+      status: updated?.status,
+      acceptedPurchasePrice: Number(offer.purchasePrice),
+      acceptedDiscountBps: offer.discountRateBps,
+      assignmentId,
     });
   } catch (e) { next(e); }
 });

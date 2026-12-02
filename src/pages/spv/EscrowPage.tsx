@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useData } from '@/hooks/usePlatformData';
 import { useActor } from '@/hooks/useActor';
 import PageHeader from '@/components/layout/PageHeader';
@@ -31,9 +32,41 @@ export default function EscrowPage() {
   const collections = visible.filter(l => l.type === 'collection');
 
   const columns = (kind: 'disbursement' | 'collection') => [
-    { key: 'iou', header: 'IOU', primary: true, render: (l: EscrowLeg) => <span className="font-mono text-xs font-semibold">{l.iouRegistryId}</span> },
+    {
+      key: 'iou',
+      header: 'IOU',
+      primary: true,
+      render: (l: EscrowLeg) => (
+        l.invoiceId ? (
+          <Link to={`/spv/registry/${l.invoiceId}`} className="font-mono text-xs font-semibold text-[#0E1F1A] hover:underline" onClick={(e) => e.stopPropagation()}>
+            {l.iouRegistryId || l.invoiceId.slice(0, 8)}
+          </Link>
+        ) : (
+          <span className="font-mono text-xs font-semibold">{l.iouRegistryId}</span>
+        )
+      ),
+    },
     { key: 'party', header: kind === 'disbursement' ? 'Supplier' : 'Buyer', render: (l: EscrowLeg) => <span className="font-medium">{l.counterparty}</span> },
     { key: 'amount', header: 'Amount', render: (l: EscrowLeg) => <span className="font-mono font-semibold">{formatCurrency(l.amount)}</span> },
+    {
+      key: 'schedule',
+      header: 'Instalments',
+      hideOnMobile: true,
+      render: (l: EscrowLeg) => (
+        l.installmentCount ? (
+          <span className="text-[11px] text-[#5A6B7D]">
+            <span className="font-mono font-semibold text-[#0E1F1A]">{formatCurrency(l.installmentsPaid || 0)}</span>
+            {' / '}
+            <span className="font-mono">{formatCurrency(l.installmentsDue || 0)}</span>
+            {l.nextInstallmentDue ? (
+              <span className="block text-[10px]">Next {formatDate(l.nextInstallmentDue)}{l.nextInstallmentAmount != null ? ` · ${formatCurrency(l.nextInstallmentAmount)}` : ''}</span>
+            ) : null}
+          </span>
+        ) : (
+          <span className="text-[11px] text-[#5A6B7D]">—</span>
+        )
+      ),
+    },
     { key: 'due', header: 'Due', hideOnMobile: true, render: (l: EscrowLeg) => formatDate(l.dueDate) },
     { key: 'status', header: 'Status', render: (l: EscrowLeg) => <StatusBadge status={l.status} /> },
     {
@@ -42,43 +75,78 @@ export default function EscrowPage() {
       render: (l: EscrowLeg) => {
         if (kind === 'disbursement' && l.status === 'pending') {
           return (
-            <button
-              type="button"
-              className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#0E1F1A] text-white hover:bg-[#1A3A2E]"
-              onClick={async (e) => {
-                e.stopPropagation();
-                try {
-                  await releaseEscrow(l.id, actor);
-                  toast.success('Escrow leg recorded');
-                } catch (err: any) {
-                  toast.error(err.response?.data?.message || err.message || 'Disbursement failed');
-                }
-              }}
-            >
-              Mark disbursed (simulated)
-            </button>
+            <div className="flex items-center gap-1.5 justify-end">
+              {l.invoiceId && (
+                <Link
+                  to={`/spv/registry/${l.invoiceId}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="min-h-[32px] px-2 py-1 text-[11px] font-bold rounded-md border border-[#0E1F1A]/15 text-[#0E1F1A] hover:bg-[#f7faf6]"
+                >
+                  Details
+                </Link>
+              )}
+              <button
+                type="button"
+                className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#0E1F1A] text-white hover:bg-[#1A3A2E]"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  try {
+                    await releaseEscrow(l.id, actor);
+                    toast.success('Disbursement recorded — receipt filed under Payments / Documents');
+                  } catch (err: any) {
+                    toast.error(err.response?.data?.message || err.message || 'Disbursement failed');
+                  }
+                }}
+              >
+                Release disbursement
+              </button>
+            </div>
           );
         }
         if (kind === 'collection' && l.status === 'pending') {
           return (
-            <button
-              type="button"
-              className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#D3F36B] text-[#0E1F1A] hover:bg-[#C5E85A]"
-              onClick={async (e) => {
-                e.stopPropagation();
-                try {
-                  await collectEscrow(l.id, actor);
-                  toast.success('Escrow leg recorded');
-                } catch (err: any) {
-                  toast.error(err.response?.data?.message || err.message || 'Collection failed');
-                }
-              }}
-            >
-              Record collection (simulated)
-            </button>
+            <div className="flex items-center gap-1.5 justify-end">
+              {l.invoiceId && (
+                <Link
+                  to={`/spv/registry/${l.invoiceId}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="min-h-[32px] px-2 py-1 text-[11px] font-bold rounded-md border border-[#0E1F1A]/15 text-[#0E1F1A] hover:bg-[#f7faf6]"
+                >
+                  Details
+                </Link>
+              )}
+              <button
+                type="button"
+                className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#D3F36B] text-[#0E1F1A] hover:bg-[#C5E85A]"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  try {
+                    await collectEscrow(l.id, actor);
+                    toast.success('Collection recorded');
+                  } catch (err: any) {
+                    toast.error(err.response?.data?.message || err.message || 'Collection failed');
+                  }
+                }}
+              >
+                Record collection
+              </button>
+            </div>
           );
         }
-        return <span className="text-xs text-[#5A6B7D]">{l.paidAt ? formatDate(l.paidAt) : '—'}</span>;
+        return (
+          <div className="flex items-center gap-2 justify-end">
+            {l.invoiceId && (
+              <Link
+                to={`/spv/registry/${l.invoiceId}`}
+                onClick={(e) => e.stopPropagation()}
+                className="text-[11px] font-bold text-[#0E1F1A] hover:underline"
+              >
+                Details
+              </Link>
+            )}
+            <span className="text-xs text-[#5A6B7D]">{l.paidAt ? formatDate(l.paidAt) : '—'}</span>
+          </div>
+        );
       },
     },
   ];
@@ -87,7 +155,7 @@ export default function EscrowPage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Escrow settlement"
-        subtitle="Workflow recording only — settlement partner moves the cash"
+        subtitle="Holds only — amount held, parties, release status. Posted purchase payments and repayments live under Payments (linked by IOU)."
       />
 
       <div className="grid gap-2 md:grid-cols-5 mb-3">

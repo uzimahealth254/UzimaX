@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useData } from '@/hooks/usePlatformData';
 import { useActor } from '@/hooks/useActor';
 import PageHeader from '@/components/layout/PageHeader';
@@ -62,7 +63,20 @@ export default function AssignmentRegistryPage() {
   ];
 
   const assignmentColumns = [
-    { key: 'iou', header: 'IOU ID', primary: true, render: (a: ReceivableAssignment) => <span className="font-mono text-xs font-semibold">{a.iouRegistryId}</span> },
+    {
+      key: 'iou',
+      header: 'IOU ID',
+      primary: true,
+      render: (a: ReceivableAssignment) => (
+        <Link
+          to={`/spv/registry/${a.invoiceId}`}
+          className="font-mono text-xs font-semibold text-[#0E1F1A] hover:underline"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {a.iouRegistryId}
+        </Link>
+      ),
+    },
     { key: 'supplier', header: 'Supplier', render: (a: ReceivableAssignment) => a.supplierName },
     { key: 'buyer', header: 'Buyer', render: (a: ReceivableAssignment) => a.buyerName },
     { key: 'amount', header: 'Amount', render: (a: ReceivableAssignment) => <span className="font-mono font-semibold">{formatCurrency(a.amount)}</span> },
@@ -75,6 +89,19 @@ export default function AssignmentRegistryPage() {
       ),
     },
     { key: 'when', header: 'Assigned', render: (a: ReceivableAssignment) => formatDate(a.createdAt) },
+    {
+      key: 'details',
+      header: '',
+      render: (a: ReceivableAssignment) => (
+        <Link
+          to={`/spv/registry/${a.invoiceId}`}
+          onClick={(e) => e.stopPropagation()}
+          className="min-h-[32px] px-2 py-1 text-[11px] font-bold rounded-md border border-[#0E1F1A]/15 text-[#0E1F1A] hover:bg-[#f7faf6]"
+        >
+          Details
+        </Link>
+      ),
+    },
   ];
 
   const consentColumns = [

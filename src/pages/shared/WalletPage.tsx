@@ -31,6 +31,20 @@ export default function WalletPage() {
     retry: false,
   });
 
+  const pspQ = useQuery({
+    queryKey: ['settlement-my-wallet'],
+    queryFn: async () => (await api.get('/settlement/my-wallet')).data as {
+      local: { balance: number; currency: string } | null;
+      psp: {
+        status: string;
+        walletId: string | null;
+        balance: number | null;
+        hasAccountKey: boolean;
+      } | null;
+      simplyPay: { mode: string; configured: boolean; baseUrl: string | null };
+    },
+  });
+
   const act = async (kind: 'deposit' | 'withdraw') => {
     const n = Number(amount);
     if (!n || n <= 0) {
@@ -54,14 +68,49 @@ export default function WalletPage() {
   return (
     <div className="portal-page animate-fade-in">
       <PageHeader
-        title="Ledger (simulated)"
-        subtitle={`${user?.organisationName || 'Organisation'} ledger · simulated until a processor connects`}
+        title="Wallet & settlement"
+        subtitle={`${user?.organisationName || 'Organisation'} · local ledger + SMPLY Pay link status`}
       />
+
+      {pspQ.data && (
+        <section className="portal-section mb-4">
+          <header className="portal-section__head">
+            <div>
+              <h2 className="portal-section__title">SMPLY Pay</h2>
+              <p className="portal-section__desc">
+                Mode <span className="font-mono">{pspQ.data.simplyPay.mode}</span>
+                {pspQ.data.simplyPay.configured ? ' · partner key configured' : ' · not configured (local only)'}
+              </p>
+            </div>
+          </header>
+          <div className="px-3 pb-3 grid gap-2 sm:grid-cols-3 text-xs">
+            <div>
+              <p className="text-[10px] font-semibold text-[#5A6B7D] uppercase tracking-wide">Link status</p>
+              <p className="font-bold text-[#0E1F1A] mt-0.5">{pspQ.data.psp?.status || 'unlinked'}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-[#5A6B7D] uppercase tracking-wide">SMPLY wallet</p>
+              <p className="font-mono text-[11px] mt-0.5 break-anywhere">{pspQ.data.psp?.walletId || '—'}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-[#5A6B7D] uppercase tracking-wide">SMPLY KES balance</p>
+              <p className="font-mono font-bold mt-0.5">
+                {pspQ.data.psp?.balance != null
+                  ? formatCurrency(pspQ.data.psp.balance)
+                  : '—'}
+              </p>
+            </div>
+          </div>
+          <p className="text-[10px] text-[#5A6B7D] px-3 pb-3">
+            Admin links org wallets under Integrations. Fund the <strong>SPV</strong> wallet on smplypay.com for live disbursements.
+          </p>
+        </section>
+      )}
 
       <div className="portal-callout">
         {held
-          ? 'This ledger is built and held. Entries stay off in production until a licensed processor is connected. No bank or mobile-money movement happens here.'
-          : 'Balances below are a simulated ledger. A deposit or withdrawal records an entry. It does not move money at a bank.'}
+          ? 'Simulated deposit/withdraw is off in this environment. Live cash moves via SMPLY Pay once wallets are linked and funded.'
+          : 'Balances below include a simulated local ledger for ops visibility. Live cash moves via SMPLY Pay when configured.'}
       </div>
 
       <div className="portal-grid-2">

@@ -32,11 +32,10 @@ export default function OffersPage() {
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<TabId>('available');
 
-  // Align with registry "Open to offer" — Path A lands on `listed` after supplier opt-in.
+  // Bid desk only — supplier has not yet sold / opted in. Opted-in paper lives in Escrow / Assignments.
   const available = invoices.filter(inv =>
-    ['listed', 'verified', 'awaiting_opt_in', 'awaiting_buyer_verification', 'offer_received'].includes(inv.status),
+    ['listed', 'verified', 'offer_received'].includes(inv.status),
   );
-  const optedIn = invoices.filter(inv => inv.status === 'pending_settlement');
   const pendingOffers = offers.filter(o => o.status === 'pending');
   const acceptedOffers = offers.filter(o => o.status === 'accepted');
   const closedOffers = offers.filter(o => ['rejected', 'declined', 'expired', 'withdrawn'].includes(o.status));
@@ -129,7 +128,11 @@ export default function OffersPage() {
         />
       ),
     },
-    { key: 'iou', header: 'IOU ID', primary: true, render: (inv: Invoice) => <IOURegistryId id={inv.iouRegistryId} /> },
+    { key: 'iou', header: 'IOU ID', primary: true, render: (inv: Invoice) => (
+      <Link to={`/spv/registry/${inv.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+        <IOURegistryId id={inv.iouRegistryId} />
+      </Link>
+    ) },
     { key: 'supplier', header: 'Supplier', render: (inv: Invoice) => <span className="font-medium">{inv.supplierName}</span> },
     { key: 'buyer', header: 'Buyer', render: (inv: Invoice) => <span className="font-medium">{inv.buyerName || '—'}</span> },
     { key: 'amount', header: 'Face / listed', render: (inv: Invoice) => (
@@ -144,19 +147,32 @@ export default function OffersPage() {
       key: 'action',
       header: '',
       render: (inv: Invoice) => (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); setSelectedInvoice(inv); }}
-          className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#0E1F1A] text-white hover:bg-[#1A3A2E]"
-        >
-          Make offer
-        </button>
+        <div className="flex items-center gap-1.5 justify-end">
+          <Link
+            to={`/spv/registry/${inv.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="min-h-[32px] px-2 py-1 text-[11px] font-bold rounded-md border border-[#0E1F1A]/15 text-[#0E1F1A] hover:bg-[#f7faf6]"
+          >
+            Details
+          </Link>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setSelectedInvoice(inv); }}
+            className="min-h-[32px] px-2.5 py-1 text-[11px] font-bold rounded-md bg-[#0E1F1A] text-white hover:bg-[#1A3A2E]"
+          >
+            Make offer
+          </button>
+        </div>
       ),
     },
   ], [available.length, selectedIds]);
 
   const offersColumns = [
-    { key: 'iou', header: 'IOU ID', primary: true, render: (o: PurchaseOffer) => <IOURegistryId id={o.iouRegistryId} /> },
+    { key: 'iou', header: 'IOU ID', primary: true, render: (o: PurchaseOffer) => (
+      <Link to={`/spv/registry/${o.invoiceId}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+        <IOURegistryId id={o.iouRegistryId} />
+      </Link>
+    ) },
     { key: 'supplier', header: 'Supplier', render: (o: PurchaseOffer) => o.supplierName },
     { key: 'face', header: 'Face value', render: (o: PurchaseOffer) => <span className="font-mono font-semibold">{formatCurrency(o.faceValue)}</span> },
     { key: 'offer', header: 'Offer price', render: (o: PurchaseOffer) => <span className="font-mono">{formatCurrency(o.offerPrice)}</span> },
@@ -175,32 +191,20 @@ export default function OffersPage() {
 
   return (
     <div className="portal-page animate-fade-in">
-      <PageHeader title="Offers" subtitle="Purchase offer lifecycle — owned receivables live in Assignments" />
+      <PageHeader
+        title="Offers"
+        subtitle="Bid on open IOUs. After supplier opt-in / sale, settle from Escrow — not here."
+        actions={
+          <div className="flex gap-2">
+            <Link to="/spv/escrow" className="text-[11px] font-bold text-[#D3F36B] hover:underline">Escrow</Link>
+            <Link to="/spv/assignments" className="text-[11px] font-bold text-white/80 hover:underline">Assignments</Link>
+          </div>
+        }
+      />
 
-      {optedIn.length > 0 && (
-        <section className="portal-section">
-          <header className="portal-section__head">
-            <div>
-              <h2 className="portal-section__title">Supplier already opted in</h2>
-              <p className="portal-section__desc">
-                These credit sales are assigned. They are not waiting for an offer. Release the disbursement from Escrow.
-              </p>
-            </div>
-            <Link to="/spv/escrow" className="text-[11px] font-bold text-[#0E1F1A] hover:underline">Open escrow</Link>
-          </header>
-          <ul className="divide-y divide-[#0E1F1A]/8">
-            {optedIn.map((inv) => (
-              <li key={inv.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                <div className="min-w-0">
-                  <Link to={`/spv/registry/${inv.id}`} className="font-mono text-xs font-semibold text-[#0E1F1A] hover:underline">{inv.iouRegistryId}</Link>
-                  <p className="text-[11px] text-[#5A6B7D] truncate">{inv.supplierName} · {inv.buyerName}</p>
-                </div>
-                <span className="font-mono text-xs font-semibold shrink-0">{formatCurrency(inv.amount)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <div className="portal-callout">
+        Offers = paper still open to bid. Supplier-opted-in receivables move to Assignments / Escrow for disbursement.
+      </div>
 
       <section className="portal-section">
         <header className="portal-section__head flex-col items-stretch gap-2 sm:flex-row sm:items-center">

@@ -58,6 +58,8 @@ import AdminDashboard from '@/pages/admin/AdminDashboard';
 import AllInvoicesPage from '@/pages/admin/AllInvoicesPage';
 import UsersPage from '@/pages/admin/UsersPage';
 import WorkflowMonitorPage from '@/pages/admin/WorkflowMonitorPage';
+import ActivityLogsPage from '@/pages/admin/ActivityLogsPage';
+import OrgActivityPage from '@/pages/shared/OrgActivityPage';
 import AnalyticsPage from '@/pages/admin/AnalyticsPage';
 import ProgramsPage from '@/pages/admin/ProgramsPage';
 import ReconciliationPage from '@/pages/admin/ReconciliationPage';
@@ -112,6 +114,7 @@ function AppRoutes() {
         <Route path="list" element={<Navigate to="/supplier/post-invoice" replace />} />
         <Route path="history" element={<Navigate to="/supplier/invoices?filter=completed" replace />} />
         <Route path="payments" element={<PaymentHistoryPage />} />
+        <Route path="activity" element={<OrgActivityPage />} />
         <Route path="wallet" element={<WalletRoute home="/supplier" />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="signatories" element={<Navigate to="/supplier/profile?tab=signatories" replace />} />
@@ -130,6 +133,7 @@ function AppRoutes() {
         <Route path="team" element={<TeamAccessPage />} />
         <Route path="payments" element={<BuyerPaymentsPage />} />
         <Route path="payment-history" element={<Navigate to="/buyer/payments" replace />} />
+        <Route path="activity" element={<OrgActivityPage />} />
         <Route path="wallet" element={<WalletRoute home="/buyer" />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="signatories" element={<Navigate to="/buyer/profile?tab=signatories" replace />} />
@@ -149,6 +153,7 @@ function AppRoutes() {
         <Route path="wallet" element={<WalletRoute home="/spv" />} />
         <Route path="payments" element={<PaymentHistoryPage />} />
         <Route path="payment-history" element={<Navigate to="/spv/payments" replace />} />
+        <Route path="activity" element={<OrgActivityPage />} />
         <Route path="documents" element={<Navigate to="/spv/profile?tab=documents" replace />} />
         <Route path="signatories" element={<Navigate to="/spv/profile?tab=signatories" replace />} />
         <Route path="team" element={<TeamAccessPage />} />
@@ -167,6 +172,8 @@ function AppRoutes() {
         <Route path="permissions" element={<PermissionsPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="integrations" element={<IntegrationsPage />} />
+        <Route path="payments" element={<PaymentHistoryPage />} />
+        <Route path="activity" element={<ActivityLogsPage />} />
         <Route path="workflow" element={<WorkflowMonitorPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="profile" element={<AdminProfilePage />} />

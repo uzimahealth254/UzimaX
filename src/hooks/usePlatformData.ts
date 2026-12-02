@@ -431,6 +431,7 @@ export function usePlatformData() {
       entityId: a.resourceId,
       details: JSON.stringify(a.details || {}),
       timestamp: a.createdAt,
+      ipAddress: a.ipAddress || null,
     })),
     optIns: (optInsQ.data || []).map((o: any) => {
       const inv = invoices.find((i: any) => i.id === o.invoiceId);
@@ -485,6 +486,12 @@ export function usePlatformData() {
         iouRegistryId: inv?.iouRegistryId || '',
         dueDate: e.createdAt,
         paidAt: e.executedAt,
+        installmentCount: e.installmentCount ?? 0,
+        installmentsPaid: e.installmentsPaid != null ? Number(e.installmentsPaid) : 0,
+        installmentsDue: e.installmentsDue != null ? Number(e.installmentsDue) : 0,
+        installmentsRemaining: e.installmentsRemaining != null ? Number(e.installmentsRemaining) : 0,
+        nextInstallmentDue: e.nextInstallmentDue || null,
+        nextInstallmentAmount: e.nextInstallmentAmount != null ? Number(e.nextInstallmentAmount) : null,
       };
     }),
     buyerVerifications: verificationsQ.data || [],

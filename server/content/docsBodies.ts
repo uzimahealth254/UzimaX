@@ -609,10 +609,11 @@ Login and the docs login routes are rate-limited more tightly than the rest of t
 | \`GET /invoices/{id}\` | Detail plus status history |
 | \`GET /opt-ins\` and \`POST /opt-ins/{id}/respond\` | Supplier inbox. \`request-otp\` sends the code |
 | \`GET /buyer-verifications\` and respond | Buyer confirms or rejects |
-| \`GET /offers\` and \`POST /offers\` | SPV creates an offer. Supplier responds |
+| \`GET /offers\` and \`POST /offers\` | SPV creates an offer. Supplier responds via \`POST /offers/{id}/respond\` (+ \`request-otp\`) |
 | \`GET /consents\`, request OTP, confirm, decline | Buyer consent |
 | \`GET /assignments\` | Assignment trail |
-| \`GET /escrow\`, \`POST /escrow/{id}/release\`, \`POST /escrow/{id}/collect\` | Record disbursement or collection. SPV or admin |
+| \`GET /escrow\`, \`POST /escrow/{id}/release\`, \`POST /escrow/{id}/collect\` | Record disbursement or collection. SPV or admin. Release also writes a payment registry row + disbursement receipt PDF |
+| \`GET /me/activity\` | Caller's own audit rows only (IP, action, resource) — never other users |
 | \`GET/POST /packages\` | Packaging |
 | \`GET/POST /programmes\` | Read for SPV, write for admin |
 | \`GET/POST /fees\` | Admin fee configuration |
@@ -621,8 +622,19 @@ Login and the docs login routes are rate-limited more tightly than the rest of t
 | \`GET /notifications\` | In-app notices |
 | \`GET /organisations\` | Directory the caller is allowed to see |
 | \`POST /pricing/quote\` | Tenor discount quote |
-| \`GET /payment-updates\`, \`GET /payment-schedule\` | What has been repaid and what is due |
+| \`GET /payment-updates\`, \`GET /payment-schedule\` | Disbursements (\`source=escrow_disbursement\`) and partner repayments; instalment schedule |
+| \`GET /invoices/{id}\` | Detail + status history + instalments + payments + documents |
 | \`GET/POST /api-keys\`, revoke | Buyer or admin |
+
+### Partner API key (AfyaX / ERP)
+| Call | Purpose | Typical codes |
+|------|---------|---------------|
+| \`POST /external/opt-ins\` | Partner submits supplier accept/decline without bouncing through the IOUX UI | **201/200** ok · **403** wrong platform key or actor not supplier user · **404** IOU missing · **400** no pending opt-in |
+| Body | \`iouRegistryId\`, \`decision\` (\`accept\`\|\`decline\`), \`actorEmail\` (active supplier user), optional \`listedAmount\`, \`declineReason\`, \`evidence\` | Scope: \`invoices:write\` |
+| \`POST /webhooks/payment-update\` | Partner reports buyer repayment | Scope: \`payments:write\` · HMAC per integrations config |
+| Outbound \`iou.disbursed\` | Fired when SPV releases disbursement. Payload includes assignment, instalment schedule, latest disbursement payment, and receipt document URLs | Configure purchase URL on Integrations |
+
+**Supplier UX:** pending SPV offers also appear on **Opt-in & offers inbox** (\`/supplier/opt-in\`), not only on the invoice detail page.
 
 Wallet deposit and withdraw exist only when the simulated wallet flag is on.
 

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/apiClient';
+import { formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
 
 export default function ProfileEditor() {
@@ -12,6 +14,18 @@ export default function ProfileEditor() {
   const [smsOptIn, setSmsOptIn] = useState(false);
   const [phoneVerifiedAt, setPhoneVerifiedAt] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const activityQ = useQuery({
+    queryKey: ['me-activity'],
+    queryFn: async () => (await api.get('/me/activity')).data.data as Array<{
+      id: string;
+      action: string;
+      resourceType: string;
+      resourceId: string | null;
+      ipAddress: string | null;
+      createdAt: string;
+    }>,
+  });
 
   useEffect(() => {
     api.get('/auth/me').then(({ data }) => {
@@ -83,6 +97,35 @@ export default function ProfileEditor() {
       >
         {saving ? 'Saving…' : 'Save changes'}
       </button>
+
+      <section className="pt-4 mt-2 border-t border-[#0E1F1A]/10">
+        <h3 className="text-xs font-bold text-[#0E1F1A] mb-1">Your activity log</h3>
+        <p className="text-[11px] text-[#5A6B7D] mb-2">
+          Only your own sign-ins and actions. You cannot see other users’ activity.
+        </p>
+        {activityQ.isLoading ? (
+          <p className="text-xs text-[#5A6B7D]">Loading…</p>
+        ) : !activityQ.data?.length ? (
+          <p className="text-xs text-[#5A6B7D]">No activity recorded for this account yet.</p>
+        ) : (
+          <ul className="divide-y divide-[#0E1F1A]/8 max-h-56 overflow-y-auto rounded-lg border border-[#0E1F1A]/8 bg-[#f7faf6]">
+            {activityQ.data.slice(0, 40).map((row) => (
+              <li key={row.id} className="px-3 py-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#0E1F1A] truncate">{row.action}</p>
+                    <p className="text-[11px] text-[#5A6B7D] truncate">
+                      {row.resourceType}{row.resourceId ? ` · ${row.resourceId.slice(0, 8)}` : ''}
+                      {row.ipAddress ? ` · IP ${row.ipAddress}` : ''}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#5A6B7D] shrink-0">{formatDate(row.createdAt)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </form>
   );
 }

@@ -119,7 +119,10 @@ export default function WorkflowMonitorPage() {
                         <span className="text-[#5A6B7D]">{log.action}</span>
                       </p>
                       {log.details && <p className="text-[11px] text-[#5A6B7D] mt-0.5 leading-snug">{log.details}</p>}
-                      <p className="text-[10px] text-[#5A6B7D]/80 mt-1 font-medium">{formatDate(log.timestamp)}</p>
+                      <p className="text-[10px] text-[#5A6B7D]/80 mt-1 font-medium">
+                        {formatDate(log.timestamp)}
+                        {log.ipAddress ? ` · IP ${log.ipAddress}` : ''}
+                      </p>
                     </div>
                   </div>
                 </div>
