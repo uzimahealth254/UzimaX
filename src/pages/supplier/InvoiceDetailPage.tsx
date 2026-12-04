@@ -225,6 +225,7 @@ export default function InvoiceDetailPage() {
 
       <ConfirmationModal
         open={!!confirmModal}
+        size="sm"
         title={confirmModal?.accept ? 'Accept offer?' : 'Reject offer?'}
         description={
           confirmModal?.accept
@@ -235,9 +236,8 @@ export default function InvoiceDetailPage() {
         variant={confirmModal?.accept ? 'default' : 'destructive'}
         onConfirm={() => void handleOfferResponse()}
         onCancel={() => { setConfirmModal(null); setOtp(''); }}
-      >
-        {confirmModal?.accept && (
-          <div className="text-left mt-2">
+        sticky={confirmModal?.accept ? (
+          <div className="text-left">
             <label className="block text-[11px] font-semibold text-[#0E1F1A] mb-1">Confirmation OTP</label>
             <input
               className="field-input text-xs font-mono tracking-widest"
@@ -245,11 +245,12 @@ export default function InvoiceDetailPage() {
               onChange={(e) => setOtp(e.target.value)}
               placeholder="6-digit code"
               maxLength={8}
+              autoComplete="one-time-code"
             />
             {otpHint && <p className="text-[10px] text-[#5A6B7D] mt-1">Demo: <span className="font-mono font-bold">{otpHint}</span></p>}
           </div>
-        )}
-      </ConfirmationModal>
+        ) : undefined}
+      />
     </div>
   );
 }

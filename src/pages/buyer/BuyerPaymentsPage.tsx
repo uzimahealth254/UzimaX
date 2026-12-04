@@ -13,6 +13,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { exportToCsv } from '@/lib/exportUtils';
 import { toast } from 'sonner';
 import { Calendar, AlertTriangle, CheckCircle2, RefreshCw, Wallet, Landmark } from 'lucide-react';
+import ModalShell from '@/components/shared/ModalShell';
 
 interface ScheduleRow {
   id: string;
@@ -383,75 +384,76 @@ export default function BuyerPaymentsPage() {
         </div>
       </section>
 
-      {payTarget && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0E1F1A]/45 p-3" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-xl bg-white shadow-xl border border-[#0E1F1A]/10 p-4 space-y-3">
-            <div>
-              <h3 className="text-sm font-bold text-[#0E1F1A]">Pay installment</h3>
-              <p className="text-xs text-[#5A6B7D] mt-0.5 font-mono">
-                {payTarget.iouRegistryId || payTarget.invoiceId.slice(0, 8)} · due {formatDate(payTarget.dueDate)}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setChannel('manual_bank')}
-                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold min-h-[40px] ${
-                  channel === 'manual_bank' ? 'border-[#D3F36B] bg-[#F4FBE3] text-[#0E1F1A]' : 'border-[#0E1F1A]/15 text-[#5A6B7D]'
-                }`}
-              >
-                <Landmark size={14} /> Bank transfer
-              </button>
-              <button
-                type="button"
-                onClick={() => setChannel('wallet')}
-                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold min-h-[40px] ${
-                  channel === 'wallet' ? 'border-[#D3F36B] bg-[#F4FBE3] text-[#0E1F1A]' : 'border-[#0E1F1A]/15 text-[#5A6B7D]'
-                }`}
-              >
-                <Wallet size={14} /> Wallet
-              </button>
-            </div>
-            <label className="block">
-              <span className="text-[11px] font-semibold">Amount (KES)</span>
-              <input className="field-input mt-1 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
-            </label>
-            {channel === 'manual_bank' && (
-              <>
-                <label className="block">
-                  <span className="text-[11px] font-semibold">Bank / M-Pesa reference</span>
-                  <input className="field-input mt-1 w-full" value={bankRef} onChange={(e) => setBankRef(e.target.value)} placeholder="e.g. FT… or M-Pesa code" />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-semibold">Notes (optional)</span>
-                  <input className="field-input mt-1 w-full" value={notes} onChange={(e) => setNotes(e.target.value)} />
-                </label>
-                <p className="text-[10px] text-[#5A6B7D]">
-                  Manual payments stay pending until the supplier / SPV confirms the bank credit.
-                </p>
-              </>
-            )}
-            {channel === 'wallet' && (
-              <p className="text-[10px] text-[#5A6B7D]">
-                Wallet repay confirms immediately when balance is sufficient. Live SimplyPay mode moves cash at the PSP; otherwise the local ledger is used.
-              </p>
-            )}
-            <div className="flex gap-2 pt-1">
-              <button type="button" className="btn-secondary flex-1" disabled={paying} onClick={() => setPayTarget(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="flex-1 min-h-[40px] rounded-lg bg-[#D3F36B] text-[#0E1F1A] text-xs font-bold hover:bg-[#C5E85A] disabled:opacity-50"
-                disabled={paying}
-                onClick={() => void submitPay()}
-              >
-                {paying ? 'Submitting…' : channel === 'wallet' ? 'Pay with wallet' : 'Submit for confirmation'}
-              </button>
-            </div>
+      <ModalShell
+        open={!!payTarget}
+        onClose={() => setPayTarget(null)}
+        title="Pay installment"
+        description={payTarget ? `${payTarget.iouRegistryId || payTarget.invoiceId.slice(0, 8)} · due ${formatDate(payTarget.dueDate)}` : undefined}
+        size="md"
+        zIndexClass="z-50"
+        actions={(
+          <div className="flex flex-col-reverse sm:flex-row gap-2">
+            <button type="button" className="btn-secondary flex-1" disabled={paying} onClick={() => setPayTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="flex-1 min-h-[40px] rounded-lg bg-[#D3F36B] text-[#0E1F1A] text-xs font-bold hover:bg-[#C5E85A] disabled:opacity-50"
+              disabled={paying}
+              onClick={() => void submitPay()}
+            >
+              {paying ? 'Submitting…' : channel === 'wallet' ? 'Pay with wallet' : 'Submit for confirmation'}
+            </button>
           </div>
+        )}
+      >
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setChannel('manual_bank')}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold min-h-[40px] ${
+                channel === 'manual_bank' ? 'border-[#D3F36B] bg-[#F4FBE3] text-[#0E1F1A]' : 'border-[#0E1F1A]/15 text-[#5A6B7D]'
+              }`}
+            >
+              <Landmark size={14} /> Bank transfer
+            </button>
+            <button
+              type="button"
+              onClick={() => setChannel('wallet')}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold min-h-[40px] ${
+                channel === 'wallet' ? 'border-[#D3F36B] bg-[#F4FBE3] text-[#0E1F1A]' : 'border-[#0E1F1A]/15 text-[#5A6B7D]'
+              }`}
+            >
+              <Wallet size={14} /> Wallet
+            </button>
+          </div>
+          <label className="block">
+            <span className="text-[11px] font-semibold">Amount (KES)</span>
+            <input className="field-input mt-1 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+          </label>
+          {channel === 'manual_bank' && (
+            <>
+              <label className="block">
+                <span className="text-[11px] font-semibold">Bank / M-Pesa reference</span>
+                <input className="field-input mt-1 w-full" value={bankRef} onChange={(e) => setBankRef(e.target.value)} placeholder="e.g. FT… or M-Pesa code" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] font-semibold">Notes (optional)</span>
+                <input className="field-input mt-1 w-full" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </label>
+              <p className="text-[10px] text-[#5A6B7D]">
+                Manual payments stay pending until the supplier / SPV confirms the bank credit.
+              </p>
+            </>
+          )}
+          {channel === 'wallet' && (
+            <p className="text-[10px] text-[#5A6B7D]">
+              Wallet repay confirms immediately when balance is sufficient. Live SimplyPay mode moves cash at the PSP; otherwise the local ledger is used.
+            </p>
+          )}
         </div>
-      )}
+      </ModalShell>
     </div>
   );
 }

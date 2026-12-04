@@ -5,6 +5,7 @@ import { api } from '@/lib/apiClient';
 import PageHeader from '@/components/layout/PageHeader';
 import DataTable from '@/components/shared/DataTable';
 import ConfirmationModal from '@/components/shared/ConfirmationModal';
+import ModalShell from '@/components/shared/ModalShell';
 import { toast } from 'sonner';
 import { Copy, KeyRound, Plus, ShieldAlert, Ban } from 'lucide-react';
 import { getApiBaseUrl } from '@/lib/apiBase';
@@ -198,37 +199,35 @@ export default function BuyerApiPage({ embedded = false }: { embedded?: boolean 
         </pre>
       </div>
 
-      {newKey && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setNewKey(null)} />
-          <div className="relative bg-white rounded-xl border border-[#0E1F1A]/10 shadow-none p-6 w-full sm:max-w-md animate-fade-in max-h-[min(90dvh,100%)] overflow-y-auto scroll-touch safe-pad-bottom">
-            <div className="mx-auto w-10 h-1 rounded-full bg-muted-foreground/20 mb-4 sm:hidden" />
-            <h2 className="text-lg font-semibold mb-2">Save your API key</h2>
-            <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
-              Copy this key now — it will not be shown again.
-            </p>
-            <div className="rounded-lg bg-[#0E1F1A] p-3 mb-4">
-              <code className="text-[11px] font-mono text-[#D3F36B]/90 break-all">{newKey}</code>
-            </div>
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setNewKey(null)}
-                className="min-h-[48px] px-4 text-sm font-medium rounded-xl border border-white/60 bg-white/50 hover:bg-white/80 transition-colors"
-              >
-                Done
-              </button>
-              <button
-                type="button"
-                onClick={() => copy(newKey)}
-                className="min-h-[48px] px-4 text-sm font-semibold rounded-xl btn-primary shadow-md inline-flex items-center justify-center gap-2"
-              >
-                <Copy size={14} /> Copy key
-              </button>
-            </div>
+      <ModalShell
+        open={!!newKey}
+        onClose={() => setNewKey(null)}
+        title="Save your API key"
+        description="Copy this key now — it will not be shown again."
+        size="sm"
+        actions={(
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setNewKey(null)}
+              className="min-h-[44px] px-4 text-sm font-medium rounded-xl border border-[#0E1F1A]/15 bg-white hover:bg-[#f7faf6] transition-colors"
+            >
+              Done
+            </button>
+            <button
+              type="button"
+              onClick={() => newKey && copy(newKey)}
+              className="min-h-[44px] px-4 text-sm font-semibold rounded-xl btn-primary shadow-md inline-flex items-center justify-center gap-2"
+            >
+              <Copy size={14} /> Copy key
+            </button>
           </div>
+        )}
+      >
+        <div className="rounded-lg bg-[#0E1F1A] p-3">
+          <code className="text-[11px] font-mono text-[#D3F36B]/90 break-all">{newKey}</code>
         </div>
-      )}
+      </ModalShell>
 
       <ConfirmationModal
         open={!!revokeTarget}

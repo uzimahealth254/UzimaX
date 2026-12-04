@@ -358,44 +358,79 @@ export default function OptInInboxPage() {
 
       <ConfirmationModal
         open={!!confirmId}
+        size="lg"
         title="Confirm opt-in and sell"
         description="Confirming records your instruction to sell this receivable to the SPV. It does not move cash. A purchase note is filed when the assignment is created."
         confirmLabel="Confirm opt-in"
+        confirmingLabel="Confirming OTP…"
+        busy={!!confirmId && busyId === confirmId}
         cancelLabel="Cancel"
         onCancel={() => { setConfirmId(null); setSellAmount(''); setOtp(''); }}
         onConfirm={accept}
+        sticky={(
+          <div className="grid gap-3 sm:grid-cols-[1fr_minmax(11rem,14rem)] sm:items-end">
+            <div>
+              <label className="block text-[11px] font-semibold text-[#0E1F1A] mb-1">
+                Amount to sell <span className="font-normal text-[#5A6B7D]">(partial OK · max {formatCurrency(face)})</span>
+              </label>
+              <input
+                type="number"
+                className="field-input text-xs"
+                min={1}
+                max={face}
+                value={sellAmount}
+                onChange={(e) => setSellAmount(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-semibold text-[#0E1F1A]">Confirmation OTP</label>
+                <button type="button" className="text-[11px] font-bold hover:underline" onClick={() => confirmId && void requestOtp(confirmId)}>Resend</button>
+              </div>
+              <input
+                className="field-input text-xs font-mono tracking-widest"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                placeholder="6-digit code"
+                maxLength={8}
+                autoComplete="one-time-code"
+              />
+              {otpHint && <p className="text-[10px] text-[#5A6B7D] mt-1">Demo: <span className="font-mono font-bold">{otpHint}</span></p>}
+            </div>
+          </div>
+        )}
       >
-        <div className="space-y-3 text-left mt-2">
-          <dl className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
+        <div className="space-y-3 text-left">
+          <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Face value</dt>
               <dd className="font-mono font-bold mt-0.5">{formatCurrency(face)} {quote?.currency || 'KES'}</dd>
             </div>
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
-              <dt className="text-[10px] font-semibold text-[#5A6B7D]">Amount you are selling</dt>
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
+              <dt className="text-[10px] font-semibold text-[#5A6B7D]">Selling</dt>
               <dd className="font-mono font-bold mt-0.5">{formatCurrency(listedForPreview || 0)}</dd>
             </div>
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Discount rate</dt>
               <dd className="font-mono font-bold mt-0.5">{quote ? `${quote.recommendedDiscount}%` : '…'}</dd>
             </div>
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Discount amount</dt>
               <dd className="font-mono font-bold mt-0.5">{quote ? formatCurrency(quote.discountAmount) : '…'}</dd>
             </div>
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Your fee share</dt>
               <dd className="font-mono font-bold mt-0.5">{quote ? formatCurrency(quote.supplierFeeShare) : '…'}</dd>
             </div>
-            <div className="rounded-md bg-[#D3F36B]/40 border border-[#0E1F1A]/10 p-2">
+            <div className="rounded-md bg-[#D3F36B]/40 border border-[#0E1F1A]/10 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Net proceeds</dt>
               <dd className="font-mono font-bold mt-0.5">{quote ? formatCurrency(quote.netProceeds) : '…'}</dd>
             </div>
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Tenor</dt>
               <dd className="font-bold mt-0.5">{quote ? `${quote.tenorDays} days` : '…'}</dd>
             </div>
-            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 p-2">
+            <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/8 px-2.5 py-1.5">
               <dt className="text-[10px] font-semibold text-[#5A6B7D]">Due date</dt>
               <dd className="font-bold mt-0.5">{confirmOpt?.dueDate ? formatDate(confirmOpt.dueDate) : '—'}</dd>
             </div>
@@ -404,85 +439,64 @@ export default function OptInInboxPage() {
             Face value is the gross invoice. Net proceeds is the amount payable to you after the discount and your fee share. {quote?.pricingBasis || 'The discount follows tenor and the active programme band.'}
             {quote && quote.withinBand === false ? ' This tenor or rate sits outside the programme band.' : ''}
           </p>
-          <div>
-            <label className="block text-[11px] font-semibold text-[#0E1F1A] mb-1">
-              Amount to sell <span className="font-normal text-[#5A6B7D]">(partial OK · max {formatCurrency(face)})</span>
-            </label>
-            <input
-              type="number"
-              className="field-input text-xs"
-              min={1}
-              max={face}
-              value={sellAmount}
-              onChange={(e) => setSellAmount(e.target.value)}
-            />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-[11px] font-semibold text-[#0E1F1A]">Confirmation OTP</label>
-              <button type="button" className="text-[11px] font-bold hover:underline" onClick={() => confirmId && void requestOtp(confirmId)}>Resend</button>
-            </div>
-            <input
-              className="field-input text-xs font-mono tracking-widest"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              placeholder="6-digit code"
-              maxLength={8}
-            />
-            {otpHint && <p className="text-[10px] text-[#5A6B7D] mt-1">Demo: <span className="font-mono font-bold">{otpHint}</span></p>}
-          </div>
         </div>
       </ConfirmationModal>
 
-      {declineId && (
-        <div className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="absolute inset-0 bg-slate-900/40" onClick={() => { setDeclineId(null); setReason(''); }} />
-          <div className="relative w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-4 shadow-xl space-y-3 max-h-[min(85dvh,100%)] overflow-y-auto scroll-touch safe-pad-bottom">
-            <h3 className="text-sm font-bold text-[#0E1F1A]">Decline opt-in?</h3>
-            <p className="text-xs text-[#5A6B7D]">Optional reason — buyer will be notified by email.</p>
-            <textarea
-              className="field-input text-xs min-h-[72px]"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Optional feedback"
-            />
-            <div className="flex gap-2 justify-end">
-              <button type="button" className="min-h-[44px] px-3 py-2 text-xs font-semibold" onClick={() => { setDeclineId(null); setReason(''); }}>Cancel</button>
-              <button type="button" className="min-h-[44px] px-3 py-2 text-xs font-bold rounded-lg bg-[#0E1F1A] text-white" onClick={() => void decline()}>Decline</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmationModal
+        open={!!declineId}
+        size="sm"
+        title="Decline opt-in?"
+        description="Optional reason — buyer will be notified by email."
+        confirmLabel="Decline"
+        confirmingLabel="Declining…"
+        busy={!!declineId && busyId === declineId}
+        cancelLabel="Cancel"
+        variant="destructive"
+        onCancel={() => { setDeclineId(null); setReason(''); }}
+        onConfirm={() => void decline()}
+      >
+        <textarea
+          className="field-input text-xs min-h-[64px]"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Optional feedback"
+        />
+      </ConfirmationModal>
 
       <ConfirmationModal
         open={!!offerModal}
+        size="sm"
         title={offerModal?.accept ? 'Accept SPV offer?' : 'Decline SPV offer?'}
         description={
           offerModal?.accept
             ? 'Accepting is binding and may open buyer consent. Enter the OTP sent to your email.'
             : 'The SPV will be notified that you declined this purchase offer.'
         }
-        confirmLabel={offerBusy ? '…' : offerModal?.accept ? 'Accept offer' : 'Decline offer'}
+        confirmLabel={offerModal?.accept ? 'Accept offer' : 'Decline offer'}
+        confirmingLabel={offerModal?.accept ? 'Confirming OTP…' : 'Declining…'}
         cancelLabel="Cancel"
+        busy={offerBusy}
         onCancel={() => { setOfferModal(null); setOfferOtp(''); setOfferOtpHint(null); }}
         onConfirm={() => void handleOfferResponse()}
-      >
-        {offerModal?.accept && (
-          <div className="space-y-2 text-left mt-2">
-            <label className="block text-[10px] font-semibold text-[#5A6B7D]">OTP</label>
+        sticky={offerModal?.accept ? (
+          <div className="space-y-1.5 text-left">
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] font-semibold text-[#0E1F1A]">OTP</label>
+              <button type="button" className="text-[11px] font-bold underline" onClick={() => offerModal && void requestOfferOtp(offerModal.offerId)}>
+                Resend OTP
+              </button>
+            </div>
             <input
-              className="field-input font-mono tracking-widest"
+              className="field-input font-mono tracking-widest text-xs"
               value={offerOtp}
               onChange={(e) => setOfferOtp(e.target.value)}
               placeholder="Enter code"
+              autoComplete="one-time-code"
             />
             {offerOtpHint && <p className="text-[11px] font-mono text-[#5A6B7D]">Demo hint: {offerOtpHint}</p>}
-            <button type="button" className="text-[11px] font-bold underline" onClick={() => offerModal && void requestOfferOtp(offerModal.offerId)}>
-              Resend OTP
-            </button>
           </div>
-        )}
-      </ConfirmationModal>
+        ) : undefined}
+      />
     </div>
   );
 }

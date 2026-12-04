@@ -3,6 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/hooks/usePlatformData';
 import PageHeader from '@/components/layout/PageHeader';
 import StatusBadge from '@/components/shared/StatusBadge';
+import ConfirmationModal from '@/components/shared/ConfirmationModal';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { AssignmentConsent } from '@/types';
 import { toast } from 'sonner';
@@ -28,19 +29,32 @@ export default function ConsentInboxPage() {
   const pending = myConsents.filter(c => c.status === 'pending');
   const completed = myConsents.filter(c => c.status !== 'pending');
 
-  const sendOtp = async () => {
-    if (!selected) return;
+  const sendOtp = async (consentId?: string, quiet = false) => {
+    const id = consentId || selected?.id;
+    if (!id) return;
     setBusy(true);
+    setOtpPhase('sending');
     try {
-      const res = await requestConsentOtp(selected.id);
+      const res = await requestConsentOtp(id);
       setOtpHint(SHOW_DEMO ? (res.demoHint || null) : null);
-      toast.success(SHOW_DEMO && res.demoHint ? `OTP sent (demo: ${res.demoHint})` : 'OTP sent to your registered channels');
+      if (!quiet) {
+        toast.success(SHOW_DEMO && res.demoHint ? `OTP sent (demo: ${res.demoHint})` : 'OTP sent to your registered channels');
+      }
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to send OTP');
     } finally {
       setBusy(false);
+      setOtpPhase('idle');
     }
   };
+
+  useEffect(() => {
+    if (!selected || selected.status !== 'pending') return;
+    if (autoOtpFor.current === selected.id) return;
+    autoOtpFor.current = selected.id;
+    void sendOtp(selected.id, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per selected pending consent
+  }, [selected?.id, selected?.status]);
 
   const handleSign = async () => {
     if (!selected || !otp) {
@@ -48,6 +62,7 @@ export default function ConsentInboxPage() {
       return;
     }
     setBusy(true);
+    setOtpPhase('confirming');
     try {
       await signConsent(selected.id, true, undefined, otp);
       toast.success('Consent signature recorded');
@@ -58,6 +73,7 @@ export default function ConsentInboxPage() {
       toast.error(e.response?.data?.message || 'Sign failed');
     } finally {
       setBusy(false);
+      setOtpPhase('idle');
     }
   };
 
@@ -154,34 +170,47 @@ export default function ConsentInboxPage() {
 
         {selected.status === 'pending' && (
           <div className="border-t border-[#0E1F1A]/8 pt-3 space-y-2.5">
-            <p className="text-xs font-medium text-[#0E1F1A]">OTP required for signatory verification.</p>
+            <p className="text-xs font-medium text-[#0E1F1A]">
+              {otpPhase === 'sending'
+                ? 'Sending verification code…'
+                : 'OTP required for signatory verification. A code was requested when you opened this consent.'}
+            </p>
+            {otpPhase !== 'idle' && (
+              <p className="flex items-center gap-2 text-[11px] font-semibold text-[#5A6B7D]">
+                <Spinner className="h-3.5 w-3.5" />
+                {otpPhase === 'sending' ? 'Sending OTP…' : 'Confirming signature…'}
+              </p>
+            )}
             <div className="flex flex-wrap items-end gap-2">
               <button
                 type="button"
                 disabled={busy}
-                onClick={sendOtp}
-                className="px-3 py-2 min-h-[36px] text-xs rounded-lg border border-[#0E1F1A]/15 font-bold text-[#0E1F1A] hover:bg-[#f7faf6]"
+                onClick={() => void sendOtp()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] text-xs rounded-lg border border-[#0E1F1A]/15 font-bold text-[#0E1F1A] hover:bg-[#f7faf6] disabled:opacity-50"
               >
-                Send OTP
+                {otpPhase === 'sending' && <Spinner className="h-3 w-3" />}
+                {otpPhase === 'sending' ? 'Sending…' : 'Resend OTP'}
               </button>
               <div>
                 <label className="text-[10px] font-semibold text-[#5A6B7D]">OTP</label>
                 <input
                   value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   className="field-input mt-1 font-mono tracking-widest w-28 !min-h-[36px] !py-1.5"
                   placeholder="123456"
                   maxLength={6}
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                 />
               </div>
               <button
                 type="button"
                 disabled={busy || otp.length < 4}
                 onClick={handleSign}
-                className="px-3 py-2 min-h-[36px] text-xs rounded-lg bg-[#0E1F1A] text-white font-bold hover:bg-[#1A3A2E] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] text-xs rounded-lg bg-[#0E1F1A] text-white font-bold hover:bg-[#1A3A2E] disabled:opacity-50"
               >
-                Confirm &amp; sign
+                {otpPhase === 'confirming' && <Spinner className="h-3 w-3" />}
+                {otpPhase === 'confirming' ? 'Confirming…' : 'Confirm & sign'}
               </button>
             </div>
             {SHOW_DEMO && otpHint && (
@@ -279,41 +308,26 @@ export default function ConsentInboxPage() {
         </div>
       </div>
 
-      {declineOpen && selected && (
-        <div className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="absolute inset-0 bg-slate-900/40" onClick={() => { setDeclineOpen(false); setDeclineReason(''); }} />
-          <div className="relative bg-white border border-[#0E1F1A]/10 rounded-t-xl sm:rounded-xl p-4 w-full max-w-md space-y-3 max-h-[min(85dvh,100%)] overflow-y-auto scroll-touch safe-pad-bottom">
-            <h2 className="text-sm font-bold text-[#0E1F1A]">Decline assignment consent?</h2>
-            <p className="text-xs text-[#5A6B7D]">
-              The SPV will be notified. This refuses assignment of {selected.iouRegistryId}.
-            </p>
-            <textarea
-              value={declineReason}
-              onChange={(e) => setDeclineReason(e.target.value)}
-              rows={2}
-              placeholder="Reason (optional)"
-              className="field-input"
-            />
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-              <button
-                type="button"
-                className="min-h-[44px] px-3 py-2 rounded-lg border border-[#0E1F1A]/15 text-xs font-semibold"
-                onClick={() => { setDeclineOpen(false); setDeclineReason(''); }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                className="min-h-[36px] px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-bold disabled:opacity-50"
-                onClick={handleDecline}
-              >
-                Decline consent
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmationModal
+        open={declineOpen && !!selected}
+        size="sm"
+        title="Decline assignment consent?"
+        description={selected ? `The SPV will be notified. This refuses assignment of ${selected.iouRegistryId}.` : ''}
+        confirmLabel="Decline consent"
+        cancelLabel="Cancel"
+        variant="destructive"
+        busy={busy}
+        onCancel={() => { setDeclineOpen(false); setDeclineReason(''); }}
+        onConfirm={() => void handleDecline()}
+      >
+        <textarea
+          value={declineReason}
+          onChange={(e) => setDeclineReason(e.target.value)}
+          rows={2}
+          placeholder="Reason (optional)"
+          className="field-input"
+        />
+      </ConfirmationModal>
     </div>
   );
 }
