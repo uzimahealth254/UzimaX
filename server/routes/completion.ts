@@ -9,7 +9,7 @@ import * as s from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate, authorize, apiKeyAuth, requireScope } from '../middleware/auth.js';
-import { assertStrongPassword, generateApiKey } from '../lib/security.js';
+import { assertStrongPassword, generateApiKey, demoOtpAllowed } from '../lib/security.js';
 import { sendEmail } from '../services/email.js';
 import { storeFile } from '../services/storage.js';
 import { writeAudit } from '../middleware/audit.js';
@@ -191,7 +191,13 @@ completionRouter.post('/access-requests/:id/decide', authenticate, authorize('ad
       html: `<p>Hello ${existing.fullName},</p><p>Your access was approved. This link expires in 7 days and does not contain a password.</p><p><a href="${link}">${link}</a></p>`,
       text: `Set your password: ${link}`,
     });
-    res.json({ id: row.id, status: row.status, inviteSentTo: existing.email });
+    // Demo/local only — raw token is emailed; return it so automated E2E can accept without mailbox access.
+    res.json({
+      id: row.id,
+      status: row.status,
+      inviteSentTo: existing.email,
+      ...(demoOtpAllowed() ? { inviteToken: token } : {}),
+    });
   } catch (e) { next(e); }
 });
 
@@ -276,7 +282,12 @@ completionRouter.post('/credential-invites', authenticate, authorize('admin'), v
       html: `<p>Hello ${req.body.contactName},</p><p>Open this single-use link within 48 hours. The API key is shown once on that page and is not included in this email.</p><p><a href="${link}">${link}</a></p>`,
       text: `Claim the API key (shown once, not in this email): ${link}`,
     });
-    res.status(201).json({ id: row.id, expiresAt: row.expiresAt, sentTo: row.contactEmail });
+    res.status(201).json({
+      id: row.id,
+      expiresAt: row.expiresAt,
+      sentTo: row.contactEmail,
+      ...(demoOtpAllowed() ? { inviteToken: token } : {}),
+    });
   } catch (e) { next(e); }
 });
 
@@ -619,10 +630,18 @@ completionRouter.post('/external/offers/:offerId/respond', apiKeyAuth, requireSc
   } catch (e) { next(e); }
 });
 
+let loginOtpCache: { value: boolean; expiresAt: number } | null = null;
+const LOGIN_OTP_CACHE_MS = 30_000;
+
 export async function loginOtpEnabled(): Promise<boolean> {
+  if (loginOtpCache && loginOtpCache.expiresAt > Date.now()) {
+    return loginOtpCache.value;
+  }
   try {
     const [row] = await db.select().from(s.platformSettings).where(eq(s.platformSettings.key, 'login_otp')).limit(1);
-    return Boolean((row?.value as { enabled?: boolean } | undefined)?.enabled);
+    const value = Boolean((row?.value as { enabled?: boolean } | undefined)?.enabled);
+    loginOtpCache = { value, expiresAt: Date.now() + LOGIN_OTP_CACHE_MS };
+    return value;
   } catch {
     return false;
   }

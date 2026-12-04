@@ -6,6 +6,7 @@ import { useActor } from '@/hooks/useActor';
 import PageHeader from '@/components/layout/PageHeader';
 import StatusBadge from '@/components/shared/StatusBadge';
 import ConfirmationModal from '@/components/shared/ConfirmationModal';
+import { QuerySurface } from '@/components/shared/QueryState';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { computeTenorDays, priceReceivable } from '@/lib/pricing';
 import { api } from '@/lib/apiClient';
@@ -14,7 +15,7 @@ import { HandCoins, Send } from 'lucide-react';
 
 export default function OptInInboxPage() {
   const { user } = useAuth();
-  const { optIns, invoices, offers, respondToOptIn, respondToOffer } = useData();
+  const { optIns, invoices, offers, respondToOptIn, respondToOffer, loading, error, refetchAll } = useData();
   const actor = useActor();
   const [declineId, setDeclineId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -198,6 +199,7 @@ export default function OptInInboxPage() {
         subtitle="Buyer-posted opt-ins and SPV purchase offers waiting for your response"
       />
 
+      <QuerySurface loading={loading} error={error} onRetry={refetchAll} skeletonRows={6}>
       {pendingOffers.length > 0 && (
         <section className="portal-section mb-3">
           <header className="portal-section__head">
@@ -355,6 +357,8 @@ export default function OptInInboxPage() {
           </div>
         </section>
       )}
+
+      </QuerySurface>
 
       <ConfirmationModal
         open={!!confirmId}

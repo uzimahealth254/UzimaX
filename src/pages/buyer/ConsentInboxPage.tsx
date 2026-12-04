@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/hooks/usePlatformData';
 import PageHeader from '@/components/layout/PageHeader';
 import StatusBadge from '@/components/shared/StatusBadge';
 import ConfirmationModal from '@/components/shared/ConfirmationModal';
+import { QuerySurface } from '@/components/shared/QueryState';
+import { Spinner } from '@/components/shared/BusyIndicator';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { AssignmentConsent } from '@/types';
 import { toast } from 'sonner';
@@ -13,13 +15,15 @@ const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO === 'tru
 
 export default function ConsentInboxPage() {
   const { user } = useAuth();
-  const { consents, signatories, signConsent, requestConsentOtp } = useData();
+  const { consents, signatories, signConsent, requestConsentOtp, loading, error, refetchAll } = useData();
   const [selected, setSelected] = useState<AssignmentConsent | null>(null);
   const [otp, setOtp] = useState('');
   const [otpHint, setOtpHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otpPhase, setOtpPhase] = useState<'idle' | 'sending' | 'confirming'>('idle');
   const [declineOpen, setDeclineOpen] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
+  const autoOtpFor = useRef<string | null>(null);
 
   const myConsents = consents.filter(c => c.buyerId === user?.organisationId);
   const orgSignatories = signatories.filter(
@@ -292,6 +296,7 @@ export default function ConsentInboxPage() {
         subtitle="OTP-verified assignment consent signatures"
       />
 
+      <QuerySurface loading={loading} error={error} onRetry={refetchAll} skeletonRows={6}>
       <div className="lg:hidden">
         {selected ? detail : list}
       </div>
@@ -307,6 +312,7 @@ export default function ConsentInboxPage() {
           )}
         </div>
       </div>
+      </QuerySurface>
 
       <ConfirmationModal
         open={declineOpen && !!selected}
@@ -314,6 +320,7 @@ export default function ConsentInboxPage() {
         title="Decline assignment consent?"
         description={selected ? `The SPV will be notified. This refuses assignment of ${selected.iouRegistryId}.` : ''}
         confirmLabel="Decline consent"
+        confirmingLabel="Declining…"
         cancelLabel="Cancel"
         variant="destructive"
         busy={busy}

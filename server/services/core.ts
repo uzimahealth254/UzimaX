@@ -59,7 +59,7 @@ const VALID: Record<string, string[]> = {
   listed: ['offer_received', 'pending_settlement', 'assigned', 'cancelled'],
   verified: ['pending_settlement', 'assigned', 'listed', 'cancelled'],
   offer_received: ['offer_accepted', 'listed', 'cancelled'],
-  offer_accepted: ['pending_settlement', 'assigned', 'cancelled'],
+  offer_accepted: ['pending_settlement', 'assigned', 'listed', 'cancelled'],
   /** DvS: offer accepted — assignment recorded, payment/settlement pending */
   pending_settlement: ['disbursed', 'cancelled'],
   assigned: ['packaged', 'disbursed', 'settled', 'cancelled'],
@@ -290,8 +290,8 @@ export async function createSupplierOriginatedInvoice(data: {
 
   await insertInstallmentSchedule(inv.id, data.installmentSchedule);
 
-  const programmes = await db.select().from(s.programmes).where(eq(s.programmes.status, 'active'));
-  const programme = programmes.find((p) => p.buyerOrgId === data.buyerOrgId) || programmes.find((p) => !p.buyerOrgId);
+  const { resolveActiveProgramme } = await import('./programme.js');
+  const programme = await resolveActiveProgramme(data.buyerOrgId);
   const rule = programme?.buyerVerificationRule || 'required';
   const waiveVerification = rule === 'waived'
     || ((rule === 'waive_with_commitment' || rule === 'waived_if_commitment') && data.commitmentToPay && !!data.bankStandingOrderRef)
@@ -644,7 +644,11 @@ async function completeAssignmentSettlement(opts: {
   const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, asgn.invoiceId)).limit(1);
   if (!inv) return;
 
-  const spv = await getSpvOrg();
+  // Multi-SPV: debit the SPV that owns this assignment (offer.spvOrgId), not the first SPV org.
+  const [spv] = await db.select().from(s.organisations).where(eq(s.organisations.id, asgn.spvOrgId)).limit(1);
+  if (!spv || spv.orgType !== 'spv') {
+    throw new AppError(500, 'config_error', 'Assignment SPV organisation missing or invalid');
+  }
   const platform = await getPlatformOrg();
   const purchasePrice = Number(asgn.purchasePrice);
   const face = Number(asgn.faceValue);
@@ -662,7 +666,7 @@ async function completeAssignmentSettlement(opts: {
       currency: inv.currency || 'KES',
       reference: localReference,
       description: `Disbursement for ${inv.iouRegistryId || inv.id}`,
-      metadata: { assignmentId: asgn.id, escrowLegId: opts.escrowLegId, invoiceId: inv.id },
+      metadata: { assignmentId: asgn.id, escrowLegId: opts.escrowLegId, invoiceId: inv.id, spvOrgId: spv.id },
     });
   } catch (e) {
     console.error('[simplypay] disbursement transfer failed', e);
@@ -832,6 +836,11 @@ export async function respondToOptIn(
       },
       updatedAt: new Date(),
     }).where(eq(s.invoices.id, inv.id));
+    // Hybrid path: SPV bid first sets offer_received; opt-in that consumes the offer
+    // must pass through offer_accepted before createAssignment → pending_settlement.
+    if (offerId && inv.status === 'offer_received') {
+      await transitionInvoice(inv.id, 'offer_accepted', userId, 'Opt-in accepted pending SPV offer');
+    }
     const asgn = await createAssignment({
       invoiceId: opt.invoiceId,
       type: offerId ? 'negotiated_offer' : 'standard_confirmation',

@@ -3,6 +3,7 @@ import { useData } from '@/hooks/usePlatformData';
 import PageHeader from '@/components/layout/PageHeader';
 import StatusBadge from '@/components/shared/StatusBadge';
 import ConfirmationModal from '@/components/shared/ConfirmationModal';
+import { QuerySurface } from '@/components/shared/QueryState';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { BUYER_REJECT_PRESETS, formatBuyerRejectReason } from '@/lib/docAndDecline';
 import { api } from '@/lib/apiClient';
@@ -25,7 +26,7 @@ function invoiceDocs(inv: any): DocEntry[] {
 }
 
 export default function BuyerVerificationInboxPage() {
-  const { buyerVerifications, invoices, respondToBuyerVerification } = useData();
+  const { buyerVerifications, invoices, respondToBuyerVerification, loading, error, refetchAll } = useData();
   const pending = buyerVerifications.filter((v: any) => v.status === 'pending');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
@@ -113,14 +114,21 @@ export default function BuyerVerificationInboxPage() {
         subtitle="Supplier-listed invoices awaiting accept or reject"
       />
 
-      {pending.length === 0 ? (
-        <div className="portal-empty">
-          <p className="text-xs font-bold text-[#0E1F1A]">No pending verifications</p>
-          <p className="text-[11px] text-[#5A6B7D] mt-0.5">
-            When a supplier lists an invoice naming you, it appears here for verification.
-          </p>
-        </div>
-      ) : (
+      <QuerySurface
+        loading={loading}
+        error={error}
+        onRetry={refetchAll}
+        skeletonRows={4}
+        isEmpty={pending.length === 0}
+        empty={(
+          <div className="portal-empty">
+            <p className="text-xs font-bold text-[#0E1F1A]">No pending verifications</p>
+            <p className="text-[11px] text-[#5A6B7D] mt-0.5">
+              When a supplier lists an invoice naming you, it appears here for verification.
+            </p>
+          </div>
+        )}
+      >
         <div className="space-y-2">
           {pending.map((v: any) => {
             const inv = invoices.find((i: any) => i.id === v.invoiceId);
@@ -206,13 +214,15 @@ export default function BuyerVerificationInboxPage() {
             );
           })}
         </div>
-      )}
+      </QuerySurface>
 
       <ConfirmationModal
         open={!!verifyId}
         title="Verify and commit to pay?"
         description="Verification records your acknowledgement of this payable and assigns it to the SPV on the standard confirmation track. A checker OTP is required."
         confirmLabel="Verify & assign"
+        confirmingLabel="Confirming OTP…"
+        busy={!!verifyId && busyId === verifyId}
         onCancel={() => setVerifyId(null)}
         onConfirm={() => verifyId && act(verifyId, true)}
       >
@@ -282,6 +292,8 @@ export default function BuyerVerificationInboxPage() {
         title="Reject verification?"
         description="Select why you are declining. The supplier will be notified by email."
         confirmLabel="Reject invoice"
+        confirmingLabel="Rejecting…"
+        busy={!!rejectId && busyId === rejectId}
         variant="destructive"
         onCancel={() => setRejectId(null)}
         onConfirm={() => rejectId && act(rejectId, false)}

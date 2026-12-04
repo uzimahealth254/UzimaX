@@ -18,6 +18,7 @@ import {
   createAssignment,
   recordSettlement,
   quoteSale,
+  transitionInvoice,
 } from '../services/core.js';
 import { computeTenorDays, priceReceivable } from '../lib/pricing.js';
 import { packageTotals, weightedAvgDiscountBps, weightedAvgTenorDays } from '../lib/packageMetrics.js';
@@ -1020,6 +1021,92 @@ apiRouter.get('/invoices/:id/status', authenticateAny, async (req, res, next) =>
   } catch (e) { next(e); }
 });
 
+/** Ops lifecycle: matured / defaulted / settled (uses VALID state machine). */
+apiRouter.post('/invoices/:id/lifecycle', authenticate, authorize('admin', 'spv'), validate(z.object({
+  toStatus: z.enum(['matured', 'defaulted', 'settled']),
+  reason: z.string().max(500).optional(),
+})), async (req, res, next) => {
+  try {
+    const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, req.params.id)).limit(1);
+    if (!inv) throw new AppError(404, 'not_found', 'Invoice not found');
+    if (req.user!.role === 'spv') {
+      const [asgn] = await db.select().from(s.assignments).where(eq(s.assignments.invoiceId, inv.id)).limit(1);
+      if (!asgn || asgn.spvOrgId !== req.user!.orgId) {
+        throw new AppError(403, 'forbidden', 'SPV may only transition receivables it owns');
+      }
+    }
+    const updated = await transitionInvoice(
+      inv.id,
+      req.body.toStatus,
+      req.user!.userId,
+      req.body.reason || `Ops lifecycle → ${req.body.toStatus}`,
+    );
+    await writeAudit({
+      actorId: req.user!.userId,
+      action: 'invoice.lifecycle',
+      resourceType: 'invoice',
+      resourceId: inv.id,
+      details: { from: inv.status, to: req.body.toStatus, reason: req.body.reason || null },
+      ipAddress: req.ip,
+    });
+    res.json({ id: updated.id, iouRegistryId: updated.iouRegistryId, status: updated.status });
+  } catch (e) { next(e); }
+});
+
+/** Mark disbursed IOUs past due as matured (manual cron substitute). */
+apiRouter.post('/admin/lifecycle/mark-matured', authenticate, authorize('admin'), async (req, res, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const candidates = await db.select().from(s.invoices).where(eq(s.invoices.status, 'disbursed'));
+    const due = candidates.filter((i) => i.dueDate && i.dueDate <= today);
+    const moved: string[] = [];
+    for (const inv of due) {
+      await transitionInvoice(inv.id, 'matured', req.user!.userId, 'Past due — mark matured');
+      moved.push(inv.iouRegistryId || inv.id);
+    }
+    res.json({ scanned: candidates.length, matured: moved.length, iouRegistryIds: moved });
+  } catch (e) { next(e); }
+});
+
+/** Admin funds an org wallet (local/ops — not a bank deposit). */
+apiRouter.post('/admin/wallets/:orgId/credit', authenticate, authorize('admin'), validate(z.object({
+  amount: z.number().positive().max(500_000_000),
+  description: z.string().max(200).optional(),
+})), async (req, res, next) => {
+  try {
+    const [org] = await db.select().from(s.organisations).where(eq(s.organisations.id, req.params.orgId)).limit(1);
+    if (!org) throw new AppError(404, 'not_found', 'Organisation not found');
+    const { walletCredit, getOrCreateWallet } = await import('../services/core.js');
+    await walletCredit(
+      org.id,
+      req.body.amount,
+      `admin-credit:${Date.now()}`,
+      req.body.description || 'Admin wallet credit',
+    );
+    const wallet = await getOrCreateWallet(org.id);
+    await writeAudit({
+      actorId: req.user!.userId,
+      action: 'wallet.admin_credit',
+      resourceType: 'wallet',
+      resourceId: wallet.id,
+      details: { orgId: org.id, amount: req.body.amount },
+      ipAddress: req.ip,
+    });
+    res.json({ orgId: org.id, wallet });
+  } catch (e) { next(e); }
+});
+
+apiRouter.get('/admin/wallets/:orgId', authenticate, authorize('admin'), async (req, res, next) => {
+  try {
+    const [org] = await db.select().from(s.organisations).where(eq(s.organisations.id, req.params.orgId)).limit(1);
+    if (!org) throw new AppError(404, 'not_found', 'Organisation not found');
+    const { getOrCreateWallet } = await import('../services/core.js');
+    const wallet = await getOrCreateWallet(org.id);
+    const txs = await db.select().from(s.walletTransactions).where(eq(s.walletTransactions.walletId, wallet.id));
+    res.json({ orgId: org.id, wallet, transactions: txs });
+  } catch (e) { next(e); }
+});
+
 apiRouter.get('/ious/:iouRegistryId', authenticateAny, async (req, res, next) => {
   try {
     if (req.apiClient) {
@@ -1355,6 +1442,10 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
       });
     }
     const iou = inv.iouRegistryId || inv.id;
+    // Re-open paper for another bid after supplier declines.
+    if (inv.status === 'offer_received') {
+      await transitionInvoice(inv.id, 'listed', req.user!.userId, 'Supplier declined purchase offer');
+    }
     await notifyOrgUsers(offer.spvOrgId, {
       type: 'offer_declined',
       title: `Offer declined: ${iou}`,
@@ -1480,6 +1571,10 @@ apiRouter.post('/consents/:id/decline', authenticate, authorize('buyer', 'admin'
       details: { reason: req.body.reason || null },
     });
     const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, consent.invoiceId)).limit(1);
+    // Re-open paper after buyer refuses negotiated consent.
+    if (inv?.status === 'offer_accepted') {
+      await transitionInvoice(inv.id, 'listed', req.user!.userId, req.body.reason || 'Buyer declined assignment consent');
+    }
     const iou = inv?.iouRegistryId || consent.invoiceId;
     await notifyOrgUsers(consent.spvOrgId, {
       type: 'consent_declined',
@@ -3131,8 +3226,8 @@ apiRouter.put('/settlement/automation', authenticate, authorize('admin'), valida
       actorId: req.user!.userId,
       action: 'settlement.automation_updated',
       resourceType: 'platform_settings',
-      resourceId: 'settlement_automation',
-      details: req.body,
+      resourceId: null,
+      details: { key: 'settlement_automation', ...req.body },
       ipAddress: req.ip,
     });
     res.json(row);

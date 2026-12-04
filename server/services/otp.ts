@@ -11,8 +11,29 @@ const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const failCounts = new Map<string, { count: number; resetAt: number }>();
 
+/** Fast HMAC for short-lived codes (bcrypt was adding ~200–400ms per issue/verify). */
+const OTP_PEPPER =
+  process.env.OTP_SECRET ||
+  process.env.JWT_SECRET ||
+  process.env.SESSION_SECRET ||
+  'uzima-otp-dev-pepper';
+
 function failKey(userId: string, purpose: string) {
   return `${userId}:${purpose}`;
+}
+
+function hashOtp(code: string): string {
+  return crypto.createHmac('sha256', OTP_PEPPER).update(code).digest('hex');
+}
+
+async function codesMatch(code: string, storedHash: string): Promise<boolean> {
+  // Legacy rows hashed with bcrypt ($2a/$2b)
+  if (storedHash.startsWith('$2')) {
+    return bcrypt.compare(code, storedHash);
+  }
+  const a = Buffer.from(hashOtp(code));
+  const b = Buffer.from(storedHash);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export async function issueOtp(opts: {
@@ -32,7 +53,7 @@ export async function issueOtp(opts: {
     ? (process.env.DEMO_OTP || '123456')
     : String(crypto.randomInt(100000, 1000000));
 
-  const codeHash = await bcrypt.hash(code, 12);
+  const codeHash = hashOtp(code);
   await db.insert(s.otpCodes).values({
     userId: opts.userId,
     purpose: opts.purpose,
@@ -40,23 +61,23 @@ export async function issueOtp(opts: {
     expiresAt: new Date(Date.now() + OTP_TTL_MS),
   });
 
-  let emailDelivered = false;
+  // Respond immediately — do not block the HTTP request on the email provider.
   if (opts.email) {
     const isReset = opts.purpose === 'password_reset';
     const purposeLabel = opts.purpose.replace(/[:_]/g, ' ').trim();
-    const sent = await sendEmail({
+    void sendEmail({
       to: opts.email,
       subject: isReset ? emailSubjects.passwordReset() : emailSubjects.otp(purposeLabel),
       html: isReset ? templates.passwordReset(code) : templates.otp(code, purposeLabel),
       text: `Your IOU Exchange code is ${code}. It expires in 10 minutes.`,
       template: isReset ? 'password_reset' : 'otp',
+    }).catch((err) => {
+      console.error('[otp] email send failed', err instanceof Error ? err.message : err);
     });
-    emailDelivered = Boolean(sent?.ok && sent.mode !== 'stub');
   }
 
-  // Show code in API/UI when demo OTP is allowed, or when email cannot be delivered (stub),
-  // so portal demos still complete maker-checker confirms.
-  if (useDemo || !emailDelivered) {
+  // Demo / local: surface the code so maker-checker flows complete without mailbox access.
+  if (useDemo) {
     return { demoHint: code };
   }
   return {};
@@ -82,7 +103,7 @@ export async function verifyOtp(userId: string, purpose: string, code: string): 
   }
 
   for (const row of rows.reverse()) {
-    if (await bcrypt.compare(code, row.codeHash)) {
+    if (await codesMatch(code, row.codeHash)) {
       await db.update(s.otpCodes).set({ consumedAt: new Date() }).where(eq(s.otpCodes.id, row.id));
       failCounts.delete(fk);
       return;

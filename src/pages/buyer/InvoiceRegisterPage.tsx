@@ -31,7 +31,6 @@ export default function InvoiceRegisterPage() {
     setSyncing(true);
     try {
       refetchAll();
-      await new Promise(r => setTimeout(r, 400));
       toast.success(`Register refreshed · ${myInvoices.length} invoices`);
     } finally {
       setSyncing(false);

@@ -563,7 +563,7 @@ async function main() {
     {
       orgId: platform.id, keyHash: await bcrypt.hash(afyaxKey, 12), keyPrefix: afyaxKey.slice(0, 12),
       label: 'Platform Integration Key',
-      scopes: ['parties:write', 'parties:read', 'invoices:write', 'invoices:read', 'payments:write'],
+      scopes: ['parties:write', 'parties:read', 'users:write', 'users:read', 'invoices:write', 'invoices:read', 'payments:write'],
     },
   ]);
 

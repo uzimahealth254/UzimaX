@@ -5,12 +5,13 @@ import { useAuth, getRoleRedirect } from '@/contexts/AuthContext';
 import { api } from '@/lib/apiClient';
 import { Eye, EyeOff, Lock, Rocket, ShieldCheck } from 'lucide-react';
 import UzimaMark from '@/components/brand/UzimaMark';
+import { Spinner } from '@/components/shared/BusyIndicator';
 import { BRAND } from '@/lib/brand';
 import authHero from '../assets/auth-portal-hero.jpg';
 
 const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO === 'true';
-/** Full launch sequence: ignite → smoke → slow rise → exit */
-const LAUNCH_MS = 3400;
+/** Short launch beat — keep motion, skip the multi-second gate into the portal */
+const LAUNCH_MS = 720;
 
 type Mode = 'login' | 'login-otp' | 'forgot' | 'reset';
 
@@ -276,8 +277,9 @@ export default function AuthPage() {
                     launching ? 'auth-signin-btn--launch' : ''
                   }`}
                 >
+                  {loading && <Spinner className="h-3.5 w-3.5" />}
                   <span className={launching ? 'auth-signin-label-out' : undefined}>
-                    {loading ? 'Signing in…' : launching ? 'Launching…' : 'Sign in'}
+                    {loading ? 'Signing in…' : launching ? 'Opening portal…' : 'Sign in'}
                   </span>
                   {!loading && (
                     <span
@@ -310,9 +312,9 @@ export default function AuthPage() {
                     </div>
                   </div>
                   <p className="auth-launch-caption">
-                    <span className="auth-launch-caption-line">Ignition</span>
-                    <span className="auth-launch-caption-line auth-launch-caption-line--2">Lift off</span>
-                    <span className="auth-launch-caption-line auth-launch-caption-line--3">Entering your portal…</span>
+                    <span className="auth-launch-caption-line">Opening portal…</span>
+                    <span className="auth-launch-caption-line auth-launch-caption-line--2">Almost there</span>
+                    <span className="auth-launch-caption-line auth-launch-caption-line--3">Welcome back</span>
                   </p>
                 </div>,
                 document.body,
@@ -320,12 +322,56 @@ export default function AuthPage() {
 
             {mode === 'login-otp' && (
               <form onSubmit={handleLoginOtp} className="mt-6 space-y-4">
-                <input className="input w-full" inputMode="numeric" required placeholder="Email code" value={otp} onChange={(e) => setOtp(e.target.value)} />
-                {otpHint && <p className="text-xs text-[#5A6B7D]">Demo code: {otpHint}</p>}
-                {error && <p className="text-sm text-red-700">{error}</p>}
-                {info && <p className="text-sm text-[#3D4F5C]">{info}</p>}
-                <button className="btn-primary w-full" type="submit" disabled={loading}>{loading ? 'Checking…' : 'Continue'}</button>
-                <button type="button" className="text-xs font-bold text-[#5A6B7D]" onClick={() => setMode('login')}>Back</button>
+                <div>
+                  <label htmlFor="login-otp" className="block text-[11px] font-bold text-[#3D4F5C] mb-1.5">
+                    One-time code
+                  </label>
+                  <input
+                    id="login-otp"
+                    className="min-h-[44px] w-full rounded-lg border border-[#D8E0DA] bg-white px-3.5 py-2.5 text-sm font-mono tracking-[0.35em] font-semibold text-[#0E1F1A] focus:border-[#0E1F1A] focus:outline-none focus:ring-2 focus:ring-[#0E1F1A]/10"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    required
+                    maxLength={8}
+                    placeholder="••••••"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  />
+                </div>
+                {otpHint && <p className="text-xs text-[#5A6B7D]">Demo code: <span className="font-mono font-bold">{otpHint}</span></p>}
+                {error && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5" role="alert">
+                    <p className="text-xs font-bold text-red-700">{error}</p>
+                  </div>
+                )}
+                {info && !error && (
+                  <div className="rounded-lg border border-[#0E1F1A]/15 bg-[#F4FBE3] px-3 py-2.5" role="status">
+                    <p className="text-xs font-bold text-[#0E1F1A]">{info}</p>
+                  </div>
+                )}
+                {loading && (
+                  <p className="flex items-center gap-2 text-xs font-semibold text-[#5A6B7D]">
+                    <Spinner className="h-3.5 w-3.5" />
+                    Verifying code…
+                  </p>
+                )}
+                <button
+                  className="btn-primary w-full inline-flex items-center justify-center gap-2 min-h-[46px]"
+                  type="submit"
+                  disabled={loading || otp.length < 4}
+                >
+                  {loading && <Spinner className="h-3.5 w-3.5" />}
+                  {loading ? 'Confirming…' : 'Continue'}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs font-bold text-[#5A6B7D] disabled:opacity-50"
+                  disabled={loading}
+                  onClick={() => setMode('login')}
+                >
+                  Back
+                </button>
               </form>
             )}
 

@@ -175,8 +175,34 @@ export function usePlatformData() {
       : null,
   }));
 
+  /** Prefer targeted invalidation — full-cache refresh made OTP confirms feel stuck. */
+  const invalidateKeys = (...keys: string[]) => {
+    for (const key of keys) {
+      void qc.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
   const invalidate = () => {
-    void qc.invalidateQueries();
+    invalidateKeys(
+      'invoices',
+      'organisations',
+      'opt-ins',
+      'buyer-verifications',
+      'assignments',
+      'offers',
+      'consents',
+      'escrow',
+      'packages',
+      'programmes',
+      'wallet',
+      'notifications',
+      'audit',
+      'payment-updates',
+      'signatories',
+    );
+    if (user?.organisationId) {
+      void qc.invalidateQueries({ queryKey: ['credit-risk', user.organisationId] });
+    }
   };
 
   const postBuyerIOU = useCallback(async (data: any) => {
@@ -194,9 +220,9 @@ export function usePlatformData() {
       bankStandingOrderRef: data.bankStandingOrderRef,
       standingOrderBank: data.standingOrderBank,
     });
-    invalidate();
+    invalidateKeys('invoices', 'notifications', 'opt-ins', 'buyer-verifications', 'audit');
     return inv;
-  }, [qc]);
+  }, [qc, user?.organisationId]);
 
   const postSupplierInvoice = useCallback(async (data: any) => {
     const { data: inv } = await api.post('/invoices', {
@@ -212,9 +238,9 @@ export function usePlatformData() {
       commitmentToPay: data.commitmentToPay,
       bankStandingOrderRef: data.bankStandingOrderRef,
     });
-    invalidate();
+    invalidateKeys('invoices', 'notifications', 'opt-ins', 'buyer-verifications', 'audit');
     return inv;
-  }, [qc]);
+  }, [qc, user?.organisationId]);
 
   const listInvoice = postSupplierInvoice;
 
@@ -231,7 +257,7 @@ export function usePlatformData() {
       listedAmount: extras?.listedAmount,
       otp: extras?.otp,
     });
-    invalidate();
+    invalidateKeys('opt-ins', 'invoices', 'assignments', 'offers', 'consents', 'notifications', 'audit');
     return data;
   }, [qc]);
 
@@ -256,7 +282,7 @@ export function usePlatformData() {
       standingOrderBank: extras?.standingOrderBank,
       otp: extras?.otp,
     });
-    invalidate();
+    invalidateKeys('buyer-verifications', 'invoices', 'assignments', 'opt-ins', 'notifications', 'audit');
     return data;
   }, [qc]);
 
@@ -266,26 +292,26 @@ export function usePlatformData() {
       discountRate: offer.discountRate,
       discountRateBps: offer.discountRateBps,
     });
-    invalidate();
+    invalidateKeys('offers', 'invoices', 'notifications', 'audit');
     return data;
   }, [qc]);
 
   const respondToOffer = useCallback(async (offerId: string, accept: boolean, otp?: string) => {
     const { data } = await api.post(`/offers/${offerId}/respond`, { accept, otp });
-    invalidate();
+    invalidateKeys('offers', 'invoices', 'assignments', 'consents', 'opt-ins', 'notifications', 'audit');
     return data;
   }, [qc]);
 
   const signConsent = useCallback(async (consentId: string, approve: boolean, _actor?: Actor, otp?: string, reason?: string) => {
     if (!approve) {
       const { data } = await api.post(`/consents/${consentId}/decline`, { reason });
-      invalidate();
+      invalidateKeys('consents', 'invoices', 'assignments', 'notifications', 'audit');
       return data;
     }
     const code = otp;
     if (!code) throw new Error('OTP required');
     const { data } = await api.post(`/consents/${consentId}/confirm-sign`, { otp: code });
-    invalidate();
+    invalidateKeys('consents', 'invoices', 'assignments', 'escrow', 'notifications', 'audit');
     return data;
   }, [qc]);
 
@@ -296,7 +322,7 @@ export function usePlatformData() {
 
   const requestConsent = useCallback(async (consent: any) => {
     const { data } = await api.post('/consents', { invoiceId: consent.invoiceId });
-    invalidate();
+    invalidateKeys('consents', 'invoices', 'notifications', 'audit');
     return data;
   }, [qc]);
 
@@ -307,7 +333,7 @@ export function usePlatformData() {
       const pending = verifications.find((v: any) => v.invoiceId === invoiceId && v.status === 'pending');
       if (pending) {
         await api.post(`/buyer-verifications/${pending.id}/respond`, { accept: true });
-        invalidate();
+        invalidateKeys('buyer-verifications', 'invoices', 'assignments', 'notifications', 'audit');
         return;
       }
     }
@@ -316,7 +342,7 @@ export function usePlatformData() {
 
   const confirmPayment = useCallback((_paymentId: string) => {
     // Payments arrive via AfyaX webhook; portal confirms by refreshing payment-updates
-    invalidate();
+    invalidateKeys('payment-updates', 'invoices', 'escrow', 'notifications');
   }, [qc]);
 
   const createPackage = useCallback(async (pkg: any) => {
@@ -334,25 +360,25 @@ export function usePlatformData() {
       packageRef: pkg.name || pkg.packageRef || `PKG-${Date.now()}`,
       assignmentIds,
     });
-    invalidate();
+    invalidateKeys('packages', 'assignments', 'invoices', 'notifications', 'audit');
     return data;
   }, [qc]);
 
   const updatePackageStatus = useCallback(async (packageId: string, status: string) => {
     const { data } = await api.patch(`/packages/${packageId}/status`, { status });
-    invalidate();
+    invalidateKeys('packages', 'assignments', 'invoices', 'notifications', 'audit');
     return data;
   }, [qc]);
 
   const releaseEscrow = useCallback(async (legId: string) => {
     const { data } = await api.post(`/escrow/${legId}/release`);
-    invalidate();
+    invalidateKeys('escrow', 'invoices', 'wallet', 'payment-updates', 'notifications', 'audit');
     return data;
   }, [qc]);
 
   const collectEscrow = useCallback(async (legId: string) => {
     const { data } = await api.post(`/escrow/${legId}/collect`);
-    invalidate();
+    invalidateKeys('escrow', 'invoices', 'wallet', 'payment-updates', 'notifications', 'audit');
     return data;
   }, [qc]);
 
@@ -498,8 +524,15 @@ export function usePlatformData() {
     wallet: walletQ.data?.wallet || null,
     walletTxs: walletQ.data?.transactions || [],
     notifications: notifQ.data || [],
-    loading: invoicesQ.isLoading || orgsQ.isLoading,
-    error: (invoicesQ.error || orgsQ.error) as Error | null,
+    loading:
+      invoicesQ.isLoading ||
+      orgsQ.isLoading ||
+      optInsQ.isLoading ||
+      consentsQ.isLoading ||
+      verificationsQ.isLoading ||
+      offersQ.isLoading ||
+      (user?.role !== 'admin' && signatoriesQ.isLoading),
+    error: (invoicesQ.error || orgsQ.error || optInsQ.error || consentsQ.error || verificationsQ.error) as Error | null,
     refetchAll: invalidate,
     listInvoice,
     postBuyerIOU,
