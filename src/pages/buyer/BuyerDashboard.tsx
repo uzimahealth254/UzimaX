@@ -107,7 +107,7 @@ export default function BuyerDashboard() {
           <header className="portal-section__head">
             <div>
               <h2 className="portal-section__title">Pending consents</h2>
-              <p className="portal-section__desc">OTP assignment approvals</p>
+              <p className="portal-section__desc">OTP sale approvals</p>
             </div>
             <button
               type="button"

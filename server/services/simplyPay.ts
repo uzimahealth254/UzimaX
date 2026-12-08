@@ -310,6 +310,10 @@ export async function transferWallet(opts: {
     from = await ensurePspWallet(opts.fromOrgId);
     to = await ensurePspWallet(opts.toOrgId);
   } catch (e) {
+    if (simplyPayMode() === 'live') {
+      // Live mode never reports a simulated transfer as money moved (fail closed).
+      throw new AppError(502, 'psp_unavailable', 'SMPLY wallet unavailable; transfer not executed');
+    }
     // Keep purchase/disbursement moving on ledger when partner account link fails (common in UAT).
     console.warn('[simplypay] wallet ensure failed — using simulated transfer', e);
     return {
@@ -321,6 +325,9 @@ export async function transferWallet(opts: {
   }
 
   if (!simplyPayConfigured() || from.simulated || to.simulated) {
+    if (simplyPayMode() === 'live') {
+      throw new AppError(502, 'psp_wallet_not_linked', 'Both organisations must have a linked SMPLY wallet before live settlement');
+    }
     return {
       simulated: true,
       reference: opts.reference,
@@ -330,6 +337,9 @@ export async function transferWallet(opts: {
   }
 
   if (!from.pspWalletId || !to.pspWalletId) {
+    if (simplyPayMode() === 'live') {
+      throw new AppError(502, 'psp_wallet_not_linked', 'SMPLY wallet id missing for a party; transfer not executed');
+    }
     console.warn('[simplypay] missing psp wallet id — using simulated transfer', {
       fromOrgId: opts.fromOrgId,
       toOrgId: opts.toOrgId,

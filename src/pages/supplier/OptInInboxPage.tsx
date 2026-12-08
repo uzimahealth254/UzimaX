@@ -111,8 +111,9 @@ export default function OptInInboxPage() {
   const requestOtp = async (id: string) => {
     try {
       const { data } = await api.post(`/opt-ins/${id}/request-otp`);
-      setOtpHint(data?.demoHint || null);
-      toast.success('OTP sent');
+      const hint = data?.demoHint || null;
+      setOtpHint(hint);
+      toast.success(hint ? `OTP ready (demo: ${hint})` : 'OTP sent to your email');
     } catch (e: any) {
       toast.error(e?.response?.data?.message || 'Could not send OTP');
     }
@@ -135,7 +136,7 @@ export default function OptInInboxPage() {
         listedAmount: listed,
         otp: otp.trim(),
       }));
-      toast.success('Opt-in recorded — receivable assigned to SPV');
+      toast.success('Opt-in recorded — receivable sold to SPV');
       setConfirmId(null);
       setSellAmount('');
       setOtp('');
@@ -165,8 +166,9 @@ export default function OptInInboxPage() {
   const requestOfferOtp = async (offerId: string) => {
     try {
       const { data } = await api.post(`/offers/${offerId}/request-otp`);
-      setOfferOtpHint(data?.demoHint || null);
-      toast.success('OTP sent');
+      const hint = data?.demoHint || null;
+      setOfferOtpHint(hint);
+      toast.success(hint ? `OTP ready (demo: ${hint})` : 'OTP sent to your email');
     } catch (e: any) {
       toast.error(e?.response?.data?.message || 'Could not send OTP');
     }
@@ -364,7 +366,7 @@ export default function OptInInboxPage() {
         open={!!confirmId}
         size="lg"
         title="Confirm opt-in and sell"
-        description="Confirming records your instruction to sell this receivable to the SPV. It does not move cash. A purchase note is filed when the assignment is created."
+        description="Confirming records your instruction to sell this receivable to the SPV. It does not move cash. A purchase note is filed when the sale is recorded."
         confirmLabel="Confirm opt-in"
         confirmingLabel="Confirming OTP…"
         busy={!!confirmId && busyId === confirmId}

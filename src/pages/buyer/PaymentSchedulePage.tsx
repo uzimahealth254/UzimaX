@@ -64,7 +64,7 @@ export default function PaymentSchedulePage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Payment schedule"
-        subtitle="Maturity schedule for SPV-assigned receivables"
+        subtitle="Maturity schedule for SPV-sold receivables"
         actions={
           <button
             type="button"

@@ -157,7 +157,7 @@ export default function FeesPage() {
                 value={form.appliesTo}
                 onChange={(e) => setForm({ ...form, appliesTo: e.target.value })}
               >
-                <option value="assignment">Assignment</option>
+                <option value="assignment">Sale</option>
                 <option value="spv">SPV</option>
                 <option value="supplier">Supplier</option>
                 <option value="payment">Payment</option>

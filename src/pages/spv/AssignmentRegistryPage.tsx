@@ -88,7 +88,7 @@ export default function AssignmentRegistryPage() {
         <span className="text-xs">{a.triggeredBy === 'supplier_opt_in' ? 'Supplier opt-in' : 'Consent signed'}</span>
       ),
     },
-    { key: 'when', header: 'Assigned', render: (a: ReceivableAssignment) => formatDate(a.createdAt) },
+    { key: 'when', header: 'Sold', render: (a: ReceivableAssignment) => formatDate(a.createdAt) },
     {
       key: 'details',
       header: '',
@@ -115,13 +115,13 @@ export default function AssignmentRegistryPage() {
 
   return (
     <div className="portal-page animate-fade-in">
-      <PageHeader title="Assignment registry" subtitle="Opt-in auto-assignments, consent trail, and SPV queue" />
+      <PageHeader title="Sale registry" subtitle="Opt-in auto-sales, consent trail, and SPV queue" />
 
       <section className="portal-section">
         <header className="portal-section__head">
           <div>
-            <h2 className="portal-section__title">Receivable assignments to SPV</h2>
-            <p className="portal-section__desc">{assignments.length} assignment{assignments.length === 1 ? '' : 's'}</p>
+            <h2 className="portal-section__title">Receivable sales to SPV</h2>
+            <p className="portal-section__desc">{assignments.length} sale{assignments.length === 1 ? '' : 's'}</p>
           </div>
         </header>
         <div className="[&_.surface-card]:border-0 [&_.surface-card]:rounded-none">
@@ -129,7 +129,7 @@ export default function AssignmentRegistryPage() {
             columns={assignmentColumns}
             data={assignments}
             onRowClick={setSelectedAssignment}
-            emptyMessage="No assignments yet — supplier opt-in or signed consent creates them"
+            emptyMessage="No sales yet — supplier opt-in or signed consent creates them"
           />
         </div>
       </section>

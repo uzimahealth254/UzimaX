@@ -298,7 +298,7 @@ export default function IOUDetailPage() {
           <header className="portal-section__head">
             <h2 className="portal-section__title">SPV actions</h2>
             <p className="portal-section__desc">
-              {canMakeOffer ? 'Submit a purchase offer on this receivable' : 'Request buyer assignment consent'}
+              {canMakeOffer ? 'Submit a purchase offer on this receivable' : 'Request buyer sale consent'}
             </p>
           </header>
           <div className="portal-section__body--pad">
@@ -315,7 +315,7 @@ export default function IOUDetailPage() {
                 />
                 <label className="flex items-start gap-2 text-[11px] text-[#5A6B7D] cursor-pointer">
                   <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-0.5" />
-                  I confirm this offer is binding upon supplier acceptance and initiates the assignment workflow.
+                  I confirm this offer is binding upon supplier acceptance and initiates the sale workflow.
                 </label>
                 <button
                   type="button"
@@ -345,7 +345,7 @@ export default function IOUDetailPage() {
         <section className="portal-section">
           <header className="portal-section__head">
             <h2 className="portal-section__title">Linked records</h2>
-            <p className="portal-section__desc">Opt-in, assignment, and escrow legs</p>
+            <p className="portal-section__desc">Opt-in, sale, and escrow legs</p>
           </header>
           <div className="portal-section__body--pad space-y-2 text-xs">
             {opt && (
@@ -356,7 +356,7 @@ export default function IOUDetailPage() {
             )}
             {asgn && (
               <p className="text-[#0E1F1A]">
-                <span className="text-[#5A6B7D]">Assignment · </span>
+                <span className="text-[#5A6B7D]">Sale · </span>
                 {asgn.id} · {asgn.triggeredBy} · {formatDate(asgn.createdAt)}
               </p>
             )}

@@ -31,6 +31,6 @@ export const ORG_DOC_TYPES = [
   { value: 'licence_cert', label: 'Business licence' },
   { value: 'invoice_proposal', label: 'Invoice / proposal / work evidence' },
   { value: 'purchase_note', label: 'Purchase note' },
-  { value: 'assignment_letter', label: 'Assignment letter' },
+  { value: 'assignment_letter', label: 'Sale letter' },
   { value: 'supporting', label: 'Other supporting document' },
 ] as const;

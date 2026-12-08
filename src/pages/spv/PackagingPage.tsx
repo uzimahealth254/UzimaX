@@ -160,7 +160,7 @@ export default function PackagingPage() {
             <p className="portal-section__desc">
               {tab === 'packages'
                 ? `${packages.length} package${packages.length === 1 ? '' : 's'}`
-                : `${assignedInvoices.length} assigned invoice${assignedInvoices.length === 1 ? '' : 's'} available`}
+                : `${assignedInvoices.length} sold invoice${assignedInvoices.length === 1 ? '' : 's'} available`}
             </p>
           </div>
           <div className="flex gap-0.5 overflow-x-auto scroll-x-pad -mx-1 px-1">
@@ -189,7 +189,7 @@ export default function PackagingPage() {
               />
             </div>
             <div className="[&_.surface-card]:border-0 [&_.surface-card]:rounded-none -mx-3 sm:-mx-0">
-              <DataTable columns={assignedColumns} data={assignedInvoices} emptyMessage="No assigned invoices available for packaging" />
+              <DataTable columns={assignedColumns} data={assignedInvoices} emptyMessage="No sold invoices available for packaging" />
             </div>
             {selectedIds.length > 0 && (
               <div className="portal-callout flex flex-col sm:flex-row sm:items-center gap-2">

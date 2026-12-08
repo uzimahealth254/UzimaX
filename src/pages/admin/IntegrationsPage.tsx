@@ -388,7 +388,7 @@ export default function IntegrationsPage() {
             { label: 'Total IOUs', value: pipeline.posted },
             { label: 'Awaiting opt-in', value: pipeline.awaitingOptIn },
             { label: 'Awaiting verify', value: pipeline.awaitingBuyerVerification },
-            { label: 'Assigned', value: pipeline.assigned },
+            { label: 'Sold', value: pipeline.assigned },
             { label: 'Settled', value: pipeline.settled },
             { label: 'Payments synced', value: pipeline.paymentsRecorded },
           ].map((s) => (
@@ -576,7 +576,7 @@ export default function IntegrationsPage() {
                 </button>
               </div>
               <p className="text-[10px] text-[#5A6B7D]">
-                <strong>AfyaX purchase mode:</strong> IOUX POSTs to <code className="font-mono">/api/v1/iou/purchase</code> when an IOU is assigned to SPV.
+                <strong>AfyaX purchase mode:</strong> IOUX POSTs to <code className="font-mono">/api/v1/iou/purchase</code> when an IOU is sold to SPV.
                 Lifecycle events need a separate URL from Sule. IP whitelist required on AfyaX side.
               </p>
             </div>

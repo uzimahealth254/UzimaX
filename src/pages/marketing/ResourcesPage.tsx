@@ -69,7 +69,7 @@ const FAQS = [
 const SECURITY = [
   { icon: Users, text: 'Role-based access — buyers, suppliers, SPVs and admins each see only their view' },
   { icon: FileCheck, text: 'Every action audit-logged with actor and timestamp' },
-  { icon: KeyRound, text: 'OTP-verified signatures on critical actions like assignment consent' },
+  { icon: KeyRound, text: 'OTP-verified signatures on critical actions like sale consent' },
   { icon: Lock, text: 'Invite-only onboarding — no public signup' },
 ];
 

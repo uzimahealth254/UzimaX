@@ -226,7 +226,7 @@ function RegisterDetail({
         <div className="space-y-2 text-xs">
           {asgn && (
             <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/6 p-2">
-              <p className="text-[10px] font-semibold text-[#5A6B7D]">Assignment</p>
+              <p className="text-[10px] font-semibold text-[#5A6B7D]">Sale</p>
               <p className="text-[#0E1F1A] mt-0.5 font-mono break-all">{asgn.id}</p>
               <p className="text-[11px] text-[#5A6B7D] mt-0.5">
                 {asgn.triggeredBy === 'supplier_opt_in' ? 'Supplier opt-in' : 'Consent signed'} · {formatDate(asgn.createdAt)}

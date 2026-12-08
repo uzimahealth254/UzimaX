@@ -93,14 +93,14 @@ export default function BackendEnginePage() {
         <section className="portal-section">
           <header className="portal-section__head">
             <div>
-              <h2 className="portal-section__title">Assignments</h2>
+              <h2 className="portal-section__title">Sales</h2>
               <p className="portal-section__desc">{assignments.length} total</p>
             </div>
           </header>
           <div className="divide-y divide-[#0E1F1A]/8 max-h-64 overflow-y-auto">
             {assignments.length === 0 ? (
               <div className="px-3 py-5">
-                <p className="text-xs font-medium text-[#5A6B7D]">No assignments</p>
+                <p className="text-xs font-medium text-[#5A6B7D]">No sales</p>
               </div>
             ) : (
               assignments.slice(0, 15).map((a: any) => (

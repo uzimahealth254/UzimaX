@@ -202,10 +202,10 @@ const html = `<!DOCTYPE html>
     <div class="cover">
       <div class="brand">IOU Exchange<small>${escapeHtml(title)}</small></div>
       <div class="meta">
-        <div><strong>For</strong> David Sule — infrastructure deploy</div>
-        <div><strong>From</strong> Alfred Mulinge — IOUX application</div>
-        <div><strong>Date</strong> 15 September 2026</div>
-        <div><strong>Note</strong> No production secrets in this PDF</div>
+        <div><strong>For</strong> ${escapeHtml(process.env.PDF_FOR || 'David Sule — AfyaX / SMPLY Store')}</div>
+        <div><strong>From</strong> ${escapeHtml(process.env.PDF_FROM || 'Alfred Mulinge — IOUX')}</div>
+        <div><strong>Date</strong> ${escapeHtml(process.env.PDF_DATE || new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
+        <div><strong>Note</strong> ${escapeHtml(process.env.PDF_NOTE || 'No production secrets in this PDF')}</div>
       </div>
     </div>
     ${mdToHtml(md)}

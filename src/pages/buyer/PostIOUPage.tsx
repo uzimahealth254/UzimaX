@@ -93,11 +93,11 @@ export default function PostIOUPage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Post approved invoice / IOU"
-        subtitle="Confirm payable → notify supplier → assign to SPV on accept"
+        subtitle="Confirm payable → notify supplier → sell to SPV on accept"
       />
 
       <div className="portal-callout">
-        IOU Exchange registers the IOU and alerts the supplier. Acceptance assigns the receivable to the SPV.
+        IOU Exchange registers the IOU and alerts the supplier. Acceptance sells the receivable to the SPV.
       </div>
 
       <section className="portal-section">

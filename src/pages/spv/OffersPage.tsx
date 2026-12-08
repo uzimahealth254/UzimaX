@@ -198,13 +198,13 @@ export default function OffersPage() {
         actions={
           <div className="flex gap-2">
             <Link to="/spv/escrow" className="text-[11px] font-bold text-[#D3F36B] hover:underline">Escrow</Link>
-            <Link to="/spv/assignments" className="text-[11px] font-bold text-white/80 hover:underline">Assignments</Link>
+            <Link to="/spv/assignments" className="text-[11px] font-bold text-white/80 hover:underline">Sales</Link>
           </div>
         }
       />
 
       <div className="portal-callout">
-        Offers = paper still open to bid. Supplier-opted-in receivables move to Assignments / Escrow for disbursement.
+        Offers = paper still open to bid. Supplier-opted-in receivables move to Sales / Escrow for disbursement.
       </div>
 
       <section className="portal-section">
@@ -249,7 +249,7 @@ export default function OffersPage() {
             error={error}
             onRetry={refetchAll}
             isEmpty={!loading && active.data.length === 0}
-            empty={<EmptyState compact title={active.empty} description="Owned receivables live under Assignments." />}
+            empty={<EmptyState compact title={active.empty} description="Owned receivables live under Sales." />}
           >
             <DataTable columns={active.columns} data={active.data} emptyMessage={active.empty} />
           </QuerySurface>

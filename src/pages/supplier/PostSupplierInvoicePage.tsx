@@ -81,11 +81,11 @@ export default function PostSupplierInvoicePage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Post invoice / sale offer"
-        subtitle="Supplier-originated path — buyer verifies before SPV assignment"
+        subtitle="Supplier-originated path — buyer verifies before SPV sale"
       />
 
       <div className="portal-callout">
-        On submit, the buyer receives a verification request. Acceptance assigns the receivable to the SPV.
+        On submit, the buyer receives a verification request. Acceptance sells the receivable to the SPV.
       </div>
 
       <section className="portal-section">

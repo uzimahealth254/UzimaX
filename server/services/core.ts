@@ -6,6 +6,7 @@ import { AppError } from '../lib/errors.js';
 import { computeTenorDays, priceReceivable } from '../lib/pricing.js';
 import { canonicalizeAssignmentType, type AssignmentType } from '../lib/assignmentTracks.js';
 import { assertProgrammeAllows } from './programme.js';
+import { assertOrgsKycVerified } from './kyc.js';
 import { generatePurchaseNote, generatePaymentReceipt } from './pdf.js';
 import { writeAudit } from '../middleware/audit.js';
 import { notifyOrgUsers } from './notificationService.js';
@@ -163,6 +164,7 @@ export async function createBuyerOriginatedInvoice(data: {
     issueDate: data.issueDate,
     dueDate: data.dueDate,
   });
+  await assertOrgsKycVerified([data.buyerOrgId, data.supplierOrgId]);
 
   if (!data.commitmentToPay) {
     throw new AppError(400, 'commitment_required', 'Buyer must record commitment to pay before posting an IOU');
@@ -255,6 +257,7 @@ export async function createSupplierOriginatedInvoice(data: {
     issueDate: data.issueDate,
     dueDate: data.dueDate,
   });
+  await assertOrgsKycVerified([data.buyerOrgId, data.supplierOrgId]);
 
   const listed = data.listedAmount != null ? data.listedAmount : data.faceValue;
   if (!(listed > 0) || listed > data.faceValue) {
@@ -445,7 +448,7 @@ export async function quoteSale(input: { faceValue: number; tenorDays: number; b
     supplierFeeShare,
     netProceeds: price.offerPrice - supplierFeeShare,
     feeLines: fees.lines.map((line) => ({ label: line.label, amount: line.amount })),
-    pricingBasis: '4% plus 0.35% for every 30 days of tenor, then clamped to the active programme band. The supplier net deducts half of the assignment fees. This is a recorded price, not a bank payment.',
+    pricingBasis: '4% plus 0.35% for every 30 days of tenor, then clamped to the active programme band. The supplier net deducts half of the sale fees. This is a recorded price, not a bank payment.',
   };
 }
 
@@ -464,7 +467,7 @@ export async function createAssignment(opts: {
     throw new AppError(
       400,
       'commitment_required',
-      'Cannot assign without obligor commitment-to-pay acknowledgement',
+      'Cannot sell without obligor commitment-to-pay acknowledgement',
     );
   }
 
@@ -497,6 +500,7 @@ export async function createAssignment(opts: {
   const fees = await calculateAssignmentFees(face);
   const supplierNet = purchasePrice - Math.round(fees.total / 2);
   const assignmentSpvOrgId = offerRow?.spvOrgId || spv.id;
+  await assertOrgsKycVerified([inv.buyerOrgId, inv.supplierOrgId, assignmentSpvOrgId]);
 
   const [asgn] = await db.insert(s.assignments).values({
     invoiceId: inv.id,
@@ -551,12 +555,12 @@ export async function createAssignment(opts: {
     referenceId: asgn.id,
     emailHtml: templates.assignmentCreated(inv.iouRegistryId || inv.id, assignmentType),
     emailSubject: emailSubjects.assignment(inv.iouRegistryId || inv.id),
-    smsBody: `IOUX: ${inv.iouRegistryId} assigned to SPV`,
+    smsBody: `IOUX: ${inv.iouRegistryId} sold to SPV`,
   });
   await notifyOrgUsers(inv.buyerOrgId, {
     type: 'assignment_pending_settlement',
     title: 'Receivable accepted — pending settlement',
-    body: `${inv.iouRegistryId} — payment and assignment complete when SPV settles`,
+    body: `${inv.iouRegistryId} — payment and sale complete when SPV settles`,
     referenceType: 'assignment',
     referenceId: asgn.id,
     emailHtml: templates.assignmentCreated(inv.iouRegistryId || inv.id, assignmentType),
@@ -705,7 +709,7 @@ async function completeAssignmentSettlement(opts: {
     opts.actorId,
     pspTransfer?.simulated
       ? 'Delivery vs settlement — simulated ledger disbursement recorded'
-      : 'Delivery vs settlement — SimplyPay transfer + assignment completed',
+      : 'Delivery vs settlement — SimplyPay transfer + sale completed',
     {
       assignmentId: asgn.id,
       escrowLegId: opts.escrowLegId,

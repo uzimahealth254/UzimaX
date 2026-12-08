@@ -62,7 +62,9 @@ export async function issueOtp(opts: {
   });
 
   // Respond immediately — do not block the HTTP request on the email provider.
-  if (opts.email) {
+  // In demo mode, skip the provider entirely so smoke / local accept flows do not burn Resend quota;
+  // the code is returned as demoHint for the UI.
+  if (opts.email && !(useDemo && process.env.NODE_ENV !== 'production')) {
     const isReset = opts.purpose === 'password_reset';
     const purposeLabel = opts.purpose.replace(/[:_]/g, ' ').trim();
     void sendEmail({
@@ -74,6 +76,8 @@ export async function issueOtp(opts: {
     }).catch((err) => {
       console.error('[otp] email send failed', err instanceof Error ? err.message : err);
     });
+  } else if (opts.email && useDemo) {
+    console.info('[otp] demo mode — provider send skipped', { to: opts.email, purpose: opts.purpose });
   }
 
   // Demo / local: surface the code so maker-checker flows complete without mailbox access.

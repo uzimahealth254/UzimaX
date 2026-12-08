@@ -1053,18 +1053,11 @@ apiRouter.post('/invoices/:id/lifecycle', authenticate, authorize('admin', 'spv'
   } catch (e) { next(e); }
 });
 
-/** Mark disbursed IOUs past due as matured (manual cron substitute). */
+/** Manual trigger for the maturity scan (the same scan the in-process scheduler runs). */
 apiRouter.post('/admin/lifecycle/mark-matured', authenticate, authorize('admin'), async (req, res, next) => {
   try {
-    const today = new Date().toISOString().slice(0, 10);
-    const candidates = await db.select().from(s.invoices).where(eq(s.invoices.status, 'disbursed'));
-    const due = candidates.filter((i) => i.dueDate && i.dueDate <= today);
-    const moved: string[] = [];
-    for (const inv of due) {
-      await transitionInvoice(inv.id, 'matured', req.user!.userId, 'Past due — mark matured');
-      moved.push(inv.iouRegistryId || inv.id);
-    }
-    res.json({ scanned: candidates.length, matured: moved.length, iouRegistryIds: moved });
+    const { runMaturityScan } = await import('../services/maturityJob.js');
+    res.json(await runMaturityScan({ actorId: req.user!.userId }));
   } catch (e) { next(e); }
 });
 
@@ -1331,6 +1324,8 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
       dueDate: inv.dueDate,
       discountRateBps: bps,
     });
+    const { assertOrgsKycVerified } = await import('../services/kyc.js');
+    await assertOrgsKycVerified([inv.buyerOrgId, inv.supplierOrgId, spvOrgId]);
     const purchasePrice = Math.round(face * (1 - bps / 10000));
     const [offer] = await db.insert(s.purchaseOffers).values({
       invoiceId: inv.id,
@@ -1428,7 +1423,7 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
       await notifyOrgUsers(inv.buyerOrgId, {
         type: 'consent_required',
         title: `Consent required: ${iou}`,
-        body: 'An authorised signatory must complete OTP-verified assignment consent',
+        body: 'An authorised signatory must complete OTP-verified sale consent',
         referenceType: 'consent',
         referenceId: consent.id,
         emailHtml: templates.consentRequired(iou, `KES ${offerPrice.toLocaleString()}`),
@@ -1516,7 +1511,7 @@ apiRouter.post('/consents', authenticate, authorize('spv', 'admin'), validate(z.
     await notifyOrgUsers(inv.buyerOrgId, {
       type: 'consent_required',
       title: `Consent required: ${iou}`,
-      body: 'An authorised signatory must complete OTP-verified assignment consent',
+      body: 'An authorised signatory must complete OTP-verified sale consent',
       referenceType: 'consent',
       referenceId: consent.id,
       emailHtml: templates.consentRequired(iou, `KES ${Number(inv.faceValue).toLocaleString()}`),
@@ -1573,13 +1568,13 @@ apiRouter.post('/consents/:id/decline', authenticate, authorize('buyer', 'admin'
     const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, consent.invoiceId)).limit(1);
     // Re-open paper after buyer refuses negotiated consent.
     if (inv?.status === 'offer_accepted') {
-      await transitionInvoice(inv.id, 'listed', req.user!.userId, req.body.reason || 'Buyer declined assignment consent');
+      await transitionInvoice(inv.id, 'listed', req.user!.userId, req.body.reason || 'Buyer declined sale consent');
     }
     const iou = inv?.iouRegistryId || consent.invoiceId;
     await notifyOrgUsers(consent.spvOrgId, {
       type: 'consent_declined',
       title: `Consent declined: ${iou}`,
-      body: req.body.reason || 'Buyer declined assignment consent',
+      body: req.body.reason || 'Buyer declined sale consent',
       referenceType: 'consent',
       referenceId: consent.id,
       emailHtml: templates.consentDeclined(iou, req.body.reason),
@@ -1669,7 +1664,7 @@ apiRouter.post('/consents/:id/confirm-sign', authenticate, authorize('buyer', 'a
       await notifyOrgUsers(consent.spvOrgId, {
         type: 'consent_signed',
         title: `Consent signed: ${iou}`,
-        body: 'OTP-verified assignment consent is on file',
+        body: 'OTP-verified sale consent is on file',
         referenceType: 'consent',
         referenceId: consent.id,
         emailHtml: templates.consentSigned(iou),
@@ -1679,7 +1674,7 @@ apiRouter.post('/consents/:id/confirm-sign', authenticate, authorize('buyer', 'a
         await notifyOrgUsers(inv.supplierOrgId, {
           type: 'consent_signed',
           title: `Consent signed: ${iou}`,
-          body: 'Buyer consent recorded — assignment can proceed',
+          body: 'Buyer consent recorded — sale can proceed',
           referenceType: 'consent',
           referenceId: consent.id,
           emailHtml: templates.consentSigned(iou),
@@ -1734,7 +1729,7 @@ apiRouter.post('/consents/:id/sign', authenticate, authorize('buyer', 'admin'), 
       await notifyOrgUsers(consent.spvOrgId, {
         type: 'consent_signed',
         title: `Consent signed: ${iou}`,
-        body: 'OTP-verified assignment consent is on file',
+        body: 'OTP-verified sale consent is on file',
         referenceType: 'consent',
         referenceId: consent.id,
         emailHtml: templates.consentSigned(iou),

@@ -7,25 +7,25 @@ const COPY: Record<Role, { title: string; steps: string[] }> = {
   buyer: {
     title: 'How IOU Exchange works for buyers',
     steps: [
-      'Path A — You post an approved IOU naming a supplier. They opt in / sell, and the receivable assigns to the SPV.',
-      'Path B — A supplier posts an invoice against you. You verify / accept it here before assignment.',
+      'Path A — You post an approved IOU naming a supplier. They opt in / sell, and the receivable is sold to the SPV.',
+      'Path B — A supplier posts an invoice against you. You verify / accept it here before sale.',
       'Path C — Your ERP or AfyaX can push invoices via API. Same lifecycle after intake.',
-      'Both paths end the same way: assigned receivable, consent where required, then settlement outside IOU Exchange.',
+      'Both paths end the same way: sold receivable, consent where required, then settlement outside IOU Exchange.',
     ],
   },
   supplier: {
     title: 'How IOU Exchange works for suppliers',
     steps: [
       'Path A — When a buyer posts an invoice naming you, it appears in Opt-in Inbox for you to sell.',
-      'Path B — You post an invoice against a buyer. They verify it before the SPV can take assignment.',
-      'On sell / accept, the receivable assigns to the SPV. Escrow and repayments are tracked for workflow — funds move with the settlement partner.',
+      'Path B — You post an invoice against a buyer. They verify it before the SPV can buy it.',
+      'On sell / accept, the receivable is sold to the SPV. Escrow and repayments are tracked for workflow — funds move with the settlement partner.',
     ],
   },
   spv: {
     title: 'How IOU Exchange works for the SPV',
     steps: [
       'IOUs arrive via buyer post, supplier list, or API. Review them in the Registry.',
-      'Make offers, collect consent where needed, then manage owned receivables in Assignments.',
+      'Make offers, collect consent where needed, then manage owned receivables in Sales.',
       'Escrow legs and packaging prepare settlement and capital-market readiness — they do not move bank funds or list on NSE by themselves.',
     ],
   },

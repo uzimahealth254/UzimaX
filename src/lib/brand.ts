@@ -15,7 +15,7 @@ export const BRAND = {
   fromEmail: 'IOU Exchange <no-reply@ioux.africa>',
   tagline: 'Trade receivables securitisation management',
   description:
-    'IOU Exchange is a trade receivables securitisation management service for suppliers, buyers, and SPVs — from confirmation and assignment through settlement records.',
+    'IOU Exchange is a trade receivables securitisation management service for suppliers, buyers, and SPVs — from confirmation and sale through settlement records.',
 } as const;
 
 /** Production CORS allow-list (comma-separated for env) */

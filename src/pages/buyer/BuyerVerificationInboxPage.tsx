@@ -90,7 +90,7 @@ export default function BuyerVerificationInboxPage() {
               rejectDetail: rejectDetail || undefined,
             },
       );
-      toast.success(accept ? 'Verified — assigned to SPV (standard confirmation track)' : 'Rejected — supplier notified');
+      toast.success(accept ? 'Verified — sold to SPV (standard confirmation track)' : 'Rejected — supplier notified');
       setRejectId(null);
       setVerifyId(null);
       setCommitted(false);
@@ -219,8 +219,8 @@ export default function BuyerVerificationInboxPage() {
       <ConfirmationModal
         open={!!verifyId}
         title="Verify and commit to pay?"
-        description="Verification records your acknowledgement of this payable and assigns it to the SPV on the standard confirmation track. A checker OTP is required."
-        confirmLabel="Verify & assign"
+        description="Verification records your acknowledgement of this payable and sells it to the SPV on the standard confirmation track. A checker OTP is required."
+        confirmLabel="Verify & sell"
         confirmingLabel="Confirming OTP…"
         busy={!!verifyId && busyId === verifyId}
         onCancel={() => setVerifyId(null)}

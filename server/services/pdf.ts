@@ -318,7 +318,7 @@ export async function generatePurchaseNote(opts: {
   kv(doc, [
     ['IOU registry ID', opts.iouRegistryId],
     ...(opts.invoiceNumber ? [['Invoice number', opts.invoiceNumber] as [string, string]] : []),
-    ['Assignment ID', opts.assignmentId],
+    ['Sale ID', opts.assignmentId],
     ...(opts.issueDate ? [['Issue date', opts.issueDate] as [string, string]] : []),
     ...(opts.dueDate ? [['Due date', opts.dueDate] as [string, string]] : []),
   ]);
@@ -335,7 +335,7 @@ export async function generatePurchaseNote(opts: {
     ['Face value', money(ccy, opts.faceValue)],
     ...(opts.discountAmount != null ? [['Discount', money(ccy, opts.discountAmount)] as [string, string]] : []),
     ['Purchase price', money(ccy, opts.purchasePrice)],
-    ...(opts.feeTotal != null ? [['Assignment fees (total)', money(ccy, opts.feeTotal)] as [string, string]] : []),
+    ...(opts.feeTotal != null ? [['Sale fees (total)', money(ccy, opts.feeTotal)] as [string, string]] : []),
     ...(opts.supplierFeeShare != null ? [['Fee share (supplier)', money(ccy, opts.supplierFeeShare)] as [string, string]] : []),
     ...(opts.netProceeds != null ? [['Indicative net to supplier', money(ccy, opts.netProceeds)] as [string, string]] : []),
   ]);
@@ -363,12 +363,12 @@ export async function generateAssignmentLetter(opts: {
   standingOrderBank?: string | null;
   commitmentAckAt?: string | Date | null;
 }): Promise<{ url: string; key: string }> {
-  const doc = newDoc(`Assignment Letter — ${opts.iouRegistryId}`);
+  const doc = newDoc(`Sale Letter — ${opts.iouRegistryId}`);
   const done = bufferFromDoc(doc);
 
   drawHeaderBar(doc, {
-    title: 'Assignment Letter',
-    subtitle: 'Notice of assignment of a trade receivable recorded on the IOU Exchange registry.',
+    title: 'Sale Letter',
+    subtitle: 'Notice of sale of a trade receivable recorded on the IOU Exchange registry.',
     docCode: 'DOC / ASSIGNMENT',
     refLine: opts.iouRegistryId,
   });
@@ -376,7 +376,7 @@ export async function generateAssignmentLetter(opts: {
   section(doc, 'Assignment particulars');
   kv(doc, [
     ['IOU registry ID', opts.iouRegistryId],
-    ['Assignment ID', opts.assignmentId],
+    ['Sale ID', opts.assignmentId],
     ['Parties', opts.parties],
     ...(opts.signatureHash ? [['Signature hash', opts.signatureHash] as [string, string]] : []),
     ...(opts.commitmentAckAt

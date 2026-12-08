@@ -32,6 +32,11 @@
         value: "false"
       - key: COOKIE_SECURE
         value: "true"
+      - key: KYC_ENFORCE
+        value: "true"
+      - key: MATURITY_JOB_ENABLED
+        value: "true"
+      # SMPLY wallet settlement: set SIMPLYPAY_MODE=live plus SIMPLYPAY_API_KEY_ID / SIMPLYPAY_API_SECRET in the Render dashboard (boot fails if live without keys). Not set here so dashboard values are not overwritten.
       # Email (Resend): set EMAIL_PROVIDER=resend + RESEND_API_KEY in Render dashboard
       - key: EMAIL_PROVIDER
         value: resend

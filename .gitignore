@@ -30,3 +30,7 @@ storage/**
 *.njsproj
 *.sln
 *.sw?
+
+# Security audit working files (map of weaknesses)
+security/
+

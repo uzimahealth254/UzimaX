@@ -5,7 +5,7 @@ import MarketingLayout, { SectionLabel } from '@/components/marketing/MarketingL
 const FAQS: { q: string; a: string }[] = [
   {
     q: 'What is IOU Exchange?',
-    a: 'IOU Exchange is a trade receivables securitisation management service. It connects buyers, suppliers, and an SPV so confirmed invoices can be managed through confirmation, assignment, and settlement records — with a full audit trail.',
+    a: 'IOU Exchange is a trade receivables securitisation management service. It connects buyers, suppliers, and an SPV so confirmed invoices can be managed through confirmation, sale, and settlement records — with a full audit trail.',
   },
   {
     q: 'Who can use it?',
@@ -17,7 +17,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'What is an SPV\'s role?',
-    a: 'The SPV purchases confirmed receivables, holds them to maturity, manages offers and assignments, and can package notes toward a capital-markets listing path.',
+    a: 'The SPV purchases confirmed receivables, holds them to maturity, manages offers and sales, and can package notes toward a capital-markets listing path.',
   },
   {
     q: 'Does IOU Exchange move money / is it a bank?',
@@ -29,7 +29,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'How are receivables confirmed?',
-    a: 'Buyer-posted IOUs require supplier opt-in. Supplier-listed invoices require buyer verification. Critical assignments may also require OTP-verified consent from an authorised signatory.',
+    a: 'Buyer-posted IOUs require supplier opt-in. Supplier-listed invoices require buyer verification. Critical sales may also require OTP-verified consent from an authorised signatory.',
   },
   {
     q: 'Is my data secure?',

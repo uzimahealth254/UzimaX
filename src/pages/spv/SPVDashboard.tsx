@@ -91,7 +91,7 @@ export default function SPVDashboard() {
               { label: 'Verified (ready for offer)', value: verifiedInvoices.length, to: '/spv/offers' },
               { label: 'Offers pending response', value: activeOffers.length, to: '/spv/offers' },
               { label: 'Awaiting buyer consent', value: pendingConsents.length, to: '/spv/assignments' },
-              { label: 'Assigned (packagable)', value: assignedCount, to: '/spv/assignments' },
+              { label: 'Sold (packagable)', value: assignedCount, to: '/spv/assignments' },
             ].map(row => (
               <button
                 key={row.label}

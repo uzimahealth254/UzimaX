@@ -15,8 +15,8 @@ const STEPS: Step[] = [
   },
   {
     n: '02',
-    title: 'Confirm & assign',
-    body: 'The counterparty confirms. The receivable is assigned to the SPV.',
+    title: 'Confirm & sell',
+    body: 'The counterparty confirms. The receivable is sold to the SPV.',
   },
   {
     n: '03',
@@ -37,7 +37,7 @@ const STEPS_EXPANDED: Step[] = [
   },
   {
     ...STEPS[1],
-    detail: 'Where required, assignment consent is OTP-verified by an authorised signatory before the SPV takes ownership in the workflow.',
+    detail: 'Where required, sale consent is OTP-verified by an authorised signatory before the SPV takes ownership in the workflow.',
   },
   {
     ...STEPS[2],

@@ -182,7 +182,7 @@ export default function EscrowPage() {
             error={error}
             onRetry={refetchAll}
             isEmpty={!loading && disbursements.length === 0}
-            empty={<EmptyState compact title="No disbursement legs" description="Legs appear after assignment when a disbursement is scheduled." />}
+            empty={<EmptyState compact title="No disbursement legs" description="Legs appear after sale when a disbursement is scheduled." />}
           >
             <DataTable columns={columns('disbursement')} data={disbursements} emptyMessage="No disbursement legs" />
           </QuerySurface>

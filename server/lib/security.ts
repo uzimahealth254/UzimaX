@@ -35,6 +35,19 @@ export function assertSecurityConfig(): void {
     if (process.env.ALLOW_PROD_SEED === '1') {
       throw new Error('FATAL: ALLOW_PROD_SEED must not be set on a running production API');
     }
+    if (process.env.KYC_ENFORCE === 'false') {
+      throw new Error('FATAL: KYC_ENFORCE must not be false in production (KYC is a trade gate)');
+    }
+    const spMode = (process.env.SIMPLYPAY_MODE || 'off').toLowerCase();
+    if (spMode === 'live') {
+      const keyId = process.env.SIMPLYPAY_API_KEY_ID || process.env.SIMPLYPAY_API_KEY;
+      const secret = process.env.SIMPLYPAY_API_SECRET || process.env.SIMPLYPAY_API_KEY_SECRET;
+      if (!keyId || !secret) {
+        throw new Error('FATAL: SIMPLYPAY_MODE=live requires SIMPLYPAY_API_KEY_ID and SIMPLYPAY_API_SECRET');
+      }
+    } else {
+      console.warn('[security] SIMPLYPAY_MODE is not live — disbursements settle on the local ledger only, not SMPLY wallets');
+    }
     if (process.env.EMAIL_PROVIDER === 'stub') {
       console.warn('[security] EMAIL_PROVIDER=stub — invites/OTP/reset cannot be delivered; configure Resend/SMTP');
     }

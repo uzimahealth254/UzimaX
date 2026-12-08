@@ -73,7 +73,7 @@ function getNavItems(role: UserRole): NavItem[] {
         { label: 'Dashboard', short: 'Home', path: '/spv', icon: <LayoutDashboard size={s} strokeWidth={sw} /> },
         { label: 'IOU Registry', short: 'Registry', path: '/spv/registry', icon: <Database size={s} strokeWidth={sw} /> },
         { label: 'Offers', short: 'Offers', path: '/spv/offers', icon: <Send size={s} strokeWidth={sw} /> },
-        { label: 'Assignments', short: 'Assign', path: '/spv/assignments', icon: <GitBranch size={s} strokeWidth={sw} /> },
+        { label: 'Sales', short: 'Sell', path: '/spv/assignments', icon: <GitBranch size={s} strokeWidth={sw} /> },
         { label: 'Escrow', short: 'Escrow', path: '/spv/escrow', icon: <Wallet size={s} strokeWidth={sw} /> },
         { label: 'Packaging & Listing', short: 'Packages', path: '/spv/packaging', icon: <Layers size={s} strokeWidth={sw} /> },
         { label: 'Team', short: 'Team', path: '/spv/team', icon: <Users size={s} strokeWidth={sw} /> },

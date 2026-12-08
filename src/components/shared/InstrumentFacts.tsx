@@ -43,7 +43,7 @@ type Detail = {
 const DOC_LABEL: Record<string, string> = {
   purchase_note: 'Purchase note',
   payment_receipt: 'Payment / disbursement receipt',
-  assignment_letter: 'Assignment letter',
+  assignment_letter: 'Sale letter',
 };
 
 export function useInstrumentDetail(invoiceId?: string) {
@@ -177,7 +177,7 @@ export function PaymentsTable({ rows }: { rows: PaymentRow[] }) {
 
 export function DocumentLinks({ docs }: { docs: InstrumentDoc[] }) {
   if (!docs.length) {
-    return <p className="text-xs text-[#5A6B7D]">No purchase note or receipt filed yet. A purchase note is created on assignment; a disbursement receipt on SPV release; a repayment receipt when a buyer payment is recorded.</p>;
+    return <p className="text-xs text-[#5A6B7D]">No purchase note or receipt filed yet. A purchase note is created on sale; a disbursement receipt on SPV release; a repayment receipt when a buyer payment is recorded.</p>;
   }
   return (
     <ul className="space-y-1.5">

@@ -86,7 +86,7 @@ export default function OfferCalculator({
           ))}
         </dl>
         <p className="text-[11px] leading-snug text-[#5A6B7D]">
-          {supplierName || 'Supplier'} sells to {buyerName || 'the buyer'}. Submitting this offer asks the supplier to accept, then opens the assignment.
+          {supplierName || 'Supplier'} sells to {buyerName || 'the buyer'}. Submitting this offer asks the supplier to accept, then completes the sale.
         </p>
       </div>
     );
@@ -149,11 +149,11 @@ export default function OfferCalculator({
       <div className="p-4 bg-brand-green-light/50 rounded-xl border border-accent/20">
         <h4 className="text-sm font-semibold text-accent flex items-center gap-2 mb-2">
           <FileCheck size={16} />
-          Assignment summary
+          Sale summary
         </h4>
         <p className="text-xs text-muted-foreground leading-relaxed">
           {supplierName || 'Supplier'} · {buyerName || 'Buyer'} — accepting this offer triggers buyer
-          assignment consent, then SPV true-sale trail and escrow legs.
+          sale consent, then SPV true-sale trail and escrow legs.
         </p>
       </div>
     </div>

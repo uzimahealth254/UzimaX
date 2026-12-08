@@ -261,7 +261,7 @@ export default function BuyerPaymentsPage() {
                 title={tab === 'schedule' ? 'No payments scheduled' : tab === 'history' ? 'No payment updates yet' : 'No submissions yet'}
                 description={
                   tab === 'schedule'
-                    ? 'Installments appear after receivables are assigned to the SPV.'
+                    ? 'Installments appear after receivables are sold to the SPV.'
                     : tab === 'history'
                       ? 'Partner and wallet payment updates appear here when received.'
                       : 'Bank and wallet repayments you submit will appear here.'

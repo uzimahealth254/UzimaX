@@ -92,7 +92,7 @@ export default function AnalyticsPage() {
               <div className="portal-metrics portal-metrics--3">
                 <StatCard label="Total invoices" value={data.totals.invoices} icon={FileText} accent="forest" />
                 <StatCard label="Face value" value={formatCurrency(data.totals.totalFaceValue)} icon={DollarSign} accent="lime" />
-                <StatCard label="Assigned exposure" value={formatCurrency(data.totals.assignedFaceValue)} icon={TrendingUp} accent="gold" />
+                <StatCard label="Sold exposure" value={formatCurrency(data.totals.assignedFaceValue)} icon={TrendingUp} accent="gold" />
               </div>
               <div className="h-72 rounded-md border border-[#0E1F1A]/8 p-3">
                 <ResponsiveContainer width="100%" height="100%">

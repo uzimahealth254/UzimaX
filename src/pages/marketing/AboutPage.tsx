@@ -108,7 +108,7 @@ export default function AboutPage() {
             </h2>
             <div className="body-copy" style={{ marginTop: 24 }}>
               <p>
-                We record workflow, consent, assignment, and settlement updates with a full trail. Cash movement and
+                We record workflow, consent, sale, and settlement updates with a full trail. Cash movement and
                 exchange listing sit with settlement partners and markets — we never pretend otherwise.
               </p>
               <p>

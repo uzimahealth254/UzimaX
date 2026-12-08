@@ -65,7 +65,7 @@ export default function SolutionsPage() {
             <h2 className="h2" style={{ marginTop: 12 }}>Keep your suppliers strong.</h2>
             <ul className="mk-ticks">
               <li><span className="dot">1</span><span>Post confirmed payables or verify supplier-listed invoices</span></li>
-              <li><span className="dot">2</span><span>Sign assignment consents securely (OTP-verified)</span></li>
+              <li><span className="dot">2</span><span>Sign sale consents securely (OTP-verified)</span></li>
               <li><span className="dot">3</span><span>See a clear schedule of what&apos;s owed and when</span></li>
               <li><span className="dot">4</span><span>Support supplier liquidity without changing your own terms</span></li>
             </ul>
@@ -84,7 +84,7 @@ export default function SolutionsPage() {
             <ul className="mk-ticks">
               <li><span className="dot">1</span><span>Browse a registry of confirmed, counterparty-verified receivables</span></li>
               <li><span className="dot">2</span><span>Make tenor-based purchase offers</span></li>
-              <li><span className="dot">3</span><span>Manage assignments, escrow legs and a maturity calendar</span></li>
+              <li><span className="dot">3</span><span>Manage sales, escrow legs and a maturity calendar</span></li>
               <li><span className="dot">4</span><span>Package receivables toward a capital-markets listing path</span></li>
             </ul>
             <Link to="/portals" className="btn btn-dark" style={{ marginTop: 28 }}>

@@ -33,7 +33,7 @@ export default function AdminDashboard() {
     { label: 'Awaiting opt-in', count: invoices.filter((i) => i.status === 'awaiting_opt_in').length },
     { label: 'Listed / verified', count: invoices.filter((i) => ['listed', 'verified'].includes(i.status)).length },
     { label: 'Offer path', count: invoices.filter((i) => ['offer_received', 'offer_accepted'].includes(i.status)).length },
-    { label: 'Assigned', count: invoices.filter((i) => i.status === 'assigned').length },
+    { label: 'Sold', count: invoices.filter((i) => i.status === 'assigned').length },
     { label: 'Packaged', count: invoices.filter((i) => i.status === 'packaged').length },
     { label: 'Disbursed', count: invoices.filter((i) => i.status === 'disbursed').length },
     { label: 'Settled', count: invoices.filter((i) => i.status === 'settled').length },

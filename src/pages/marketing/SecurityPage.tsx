@@ -11,7 +11,7 @@ const SECTIONS = [
   },
   {
     title: 'OTP-verified signatures',
-    body: 'Assignment consent and other high-risk actions require a one-time code delivered to the signatory. Codes expire quickly and lock out after repeated failures.',
+    body: 'Sale consent and other high-risk actions require a one-time code delivered to the signatory. Codes expire quickly and lock out after repeated failures.',
   },
   {
     title: 'API keys',

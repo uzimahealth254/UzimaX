@@ -110,7 +110,7 @@ export default function ConsentInboxPage() {
           >
             <ArrowLeft size={14} /> Back
           </button>
-          <h2 className="portal-section__title">Assignment consent</h2>
+          <h2 className="portal-section__title">Sale consent</h2>
           <p className="portal-section__desc font-mono break-anywhere">{selected.iouRegistryId}</p>
         </div>
         <StatusBadge status={selected.status} />
@@ -293,7 +293,7 @@ export default function ConsentInboxPage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Consent inbox"
-        subtitle="OTP-verified assignment consent signatures"
+        subtitle="OTP-verified sale consent signatures"
       />
 
       <QuerySurface loading={loading} error={error} onRetry={refetchAll} skeletonRows={6}>
@@ -317,8 +317,8 @@ export default function ConsentInboxPage() {
       <ConfirmationModal
         open={declineOpen && !!selected}
         size="sm"
-        title="Decline assignment consent?"
-        description={selected ? `The SPV will be notified. This refuses assignment of ${selected.iouRegistryId}.` : ''}
+        title="Decline sale consent?"
+        description={selected ? `The SPV will be notified. This refuses the sale of ${selected.iouRegistryId}.` : ''}
         confirmLabel="Decline consent"
         confirmingLabel="Declining…"
         cancelLabel="Cancel"

@@ -7,7 +7,7 @@ const pipeline: { key: InvoiceStatus; label: string; owner: string }[] = [
   { key: 'offer_received', label: 'Offer', owner: 'SPV' },
   { key: 'offer_accepted', label: 'Accepted', owner: 'Supplier' },
   { key: 'pending_settlement', label: 'Pending settlement', owner: 'DvS' },
-  { key: 'assigned', label: 'Assigned', owner: 'SPV' },
+  { key: 'assigned', label: 'Sold', owner: 'SPV' },
   { key: 'packaged', label: 'Packaged', owner: 'SPV' },
   { key: 'disbursed', label: 'Disbursed', owner: 'Escrow' },
   { key: 'settled', label: 'Settled', owner: 'Buyer' },

@@ -3,7 +3,7 @@ import { InvoiceStatus } from '@/types';
 const STEPS: { key: InvoiceStatus; short: string }[] = [
   { key: 'listed', short: 'List' },
   { key: 'offer_received', short: 'Offer' },
-  { key: 'assigned', short: 'Assign' },
+  { key: 'assigned', short: 'Sell' },
   { key: 'disbursed', short: 'Disburse' },
   { key: 'settled', short: 'Settle' },
 ];

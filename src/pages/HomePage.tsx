@@ -8,7 +8,7 @@ const HERO =
 
 const STEPS = [
   ['01', 'List', 'A buyer posts a confirmed payable — or a supplier lists an invoice for verification.'],
-  ['02', 'Confirm', 'The counterparty confirms. Consent and assignment follow with a full audit trail.'],
+  ['02', 'Confirm', 'The counterparty confirms. Consent and sale follow with a full audit trail.'],
   ['03', 'Fund early', 'The SPV purchases at a clear discount. The supplier is paid now, not at maturity.'],
   ['04', 'Settle', 'The buyer pays the full amount when due. The cycle closes cleanly.'],
 ] as const;
@@ -25,7 +25,7 @@ const ROLES = [
   {
     index: '02 — Buyer',
     title: 'Keep your supply chain liquid',
-    body: 'Confirm what you owe, sign assignment consents, and keep suppliers stocked without changing your terms.',
+    body: 'Confirm what you owe, sign sale consents, and keep suppliers stocked without changing your terms.',
     to: '/solutions#buyers',
     link: 'Explore buyer path',
     img: '/images/role-buyer.jpg',
@@ -33,7 +33,7 @@ const ROLES = [
   {
     index: '03 — SPV',
     title: 'Originate quality trade receivables',
-    body: 'Purchase verified trade paper, manage assignments and maturity, package toward listing readiness.',
+    body: 'Purchase verified trade paper, manage sales and maturity, package toward listing readiness.',
     to: '/solutions#spv',
     link: 'Explore financier path',
     img: '/images/role-spv.jpg',
@@ -55,7 +55,7 @@ export default function HomePage() {
             securitisation management
           </h1>
           <p className="sub">
-            A management service for suppliers, buyers, and SPVs — from confirmation and assignment through settlement records.
+            A management service for suppliers, buyers, and SPVs — from confirmation and sale through settlement records.
           </p>
           <div className="jump">
             <Link to="/portals" className="btn btn-lime" style={{ border: 'none' }}>

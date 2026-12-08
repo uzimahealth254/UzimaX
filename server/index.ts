@@ -17,6 +17,7 @@ import { writeAudit } from './middleware/audit.js';
 import { assertSecurityConfig } from './lib/security.js';
 import { pgClient } from './db/client.js';
 import { ensureSchema } from './db/ensure-schema.js';
+import { startMaturityScheduler } from './services/maturityJob.js';
 import { LIVE_CORS_ORIGINS } from '../src/lib/brand.js';
 
 assertSecurityConfig();
@@ -187,4 +188,5 @@ void (async () => {
   server = app.listen(PORT, () => {
     console.log(`IOU Exchange API listening on :${PORT} (${isProd ? 'production' : 'development'})`);
   });
+  startMaturityScheduler();
 })();

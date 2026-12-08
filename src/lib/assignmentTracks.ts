@@ -19,5 +19,5 @@ export function trackExplanation(track: AssignmentTrack, assignedAt?: string | n
     return 'Awaiting or completed obligor consent to negotiated terms (OTP).';
   }
   const when = assignedAt ? ` — obligor acknowledgement recorded ${assignedAt.slice(0, 10)}` : '';
-  return `Assigned on buyer confirmation${when}.`;
+  return `Sold on buyer confirmation${when}.`;
 }

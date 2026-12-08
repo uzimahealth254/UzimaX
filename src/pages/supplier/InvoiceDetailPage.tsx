@@ -46,7 +46,9 @@ export default function InvoiceDetailPage() {
     setOtpHint(null);
     try {
       const { data } = await api.post(`/offers/${offerId}/request-otp`);
-      setOtpHint(data?.demoHint || null);
+      const hint = data?.demoHint || null;
+      setOtpHint(hint);
+      toast.success(hint ? `OTP ready (demo: ${hint})` : 'OTP sent to your email');
     } catch (e: any) {
       toast.error(e?.response?.data?.message || 'Could not send OTP');
     }

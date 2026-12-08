@@ -113,7 +113,7 @@ export default function MyInvoicesPage() {
                 <option value="offer_received">Offer received</option>
                 <option value="offer_accepted">Offer accepted</option>
                 <option value="pending_settlement">Pending settlement</option>
-                <option value="assigned">Assigned</option>
+                <option value="assigned">Sold</option>
                 <option value="disbursed">Disbursed</option>
                 <option value="settled">Settled</option>
                 <option value="matured">Matured</option>

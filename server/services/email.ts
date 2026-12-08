@@ -242,7 +242,7 @@ export const templates = {
     eyebrow: 'Buyer action',
     title: 'Supplier invoice awaiting verification',
     bodyHtml: `
-      <p style="margin:0 0 12px">A supplier listed an invoice against your organisation. Verify or reject before assignment. This is Path B (supplier-listed).</p>
+      <p style="margin:0 0 12px">A supplier listed an invoice against your organisation. Verify or reject before sale. This is Path B (supplier-listed).</p>
       ${detailsTable([
         ['IOU', iouId],
         ...(amount ? [['Face value', amount] as [string, string]] : []),
@@ -273,8 +273,8 @@ export const templates = {
     eyebrow: 'SPV update',
     title: 'Supplier accepted your offer',
     bodyHtml: `
-      <p style="margin:0 0 12px">Offer acceptance recorded for <strong>${esc(iouId)}</strong>. Request buyer consent if required, then manage the receivable under Assignments.</p>`,
-    ctaLabel: 'Open Assignments',
+      <p style="margin:0 0 12px">Offer acceptance recorded for <strong>${esc(iouId)}</strong>. Request buyer consent if required, then manage the receivable under Sales.</p>`,
+    ctaLabel: 'Open Sales',
     ctaHref: `${PORTAL_URL()}/spv/assignments`,
   }),
 
@@ -290,9 +290,9 @@ export const templates = {
   consentRequired: (iouId: string, amount?: string) => wrapTemplate({
     preheader: `Consent required for ${iouId}`,
     eyebrow: 'Signatory action',
-    title: 'Assignment consent required',
+    title: 'Sale consent required',
     bodyHtml: `
-      <p style="margin:0 0 12px">An authorised signatory must complete OTP-verified consent before this receivable can be assigned.</p>
+      <p style="margin:0 0 12px">An authorised signatory must complete OTP-verified consent before this receivable can be sold.</p>
       ${detailsTable([
         ['IOU', iouId],
         ...(amount ? [['Amount', amount] as [string, string]] : []),
@@ -304,8 +304,8 @@ export const templates = {
   consentSigned: (iouId: string) => wrapTemplate({
     preheader: `Consent signed — ${iouId}`,
     eyebrow: 'Workflow',
-    title: 'Assignment consent recorded',
-    bodyHtml: `<p style="margin:0">OTP-verified consent for <strong>${esc(iouId)}</strong> is on file. Assignment can proceed.</p>`,
+    title: 'Sale consent recorded',
+    bodyHtml: `<p style="margin:0">OTP-verified consent for <strong>${esc(iouId)}</strong> is on file. Sale can proceed.</p>`,
     ctaLabel: 'View portal',
     ctaHref: PORTAL_URL(),
   }),
@@ -313,11 +313,11 @@ export const templates = {
   consentDeclined: (iouId: string, reason?: string) => wrapTemplate({
     preheader: `Consent declined — ${iouId}`,
     eyebrow: 'Workflow',
-    title: 'Assignment consent declined',
+    title: 'Sale consent declined',
     bodyHtml: `
       <p style="margin:0 0 12px">The buyer declined consent for <strong>${esc(iouId)}</strong>.</p>
       ${reason ? detailsTable([['Reason', reason]]) : ''}`,
-    ctaLabel: 'Open Assignments',
+    ctaLabel: 'Open Sales',
     ctaHref: `${PORTAL_URL()}/spv/assignments`,
   }),
 
@@ -352,16 +352,16 @@ export const templates = {
   }),
 
   assignmentCreated: (iouId: string, trigger?: string) => wrapTemplate({
-    preheader: `Assigned to SPV — ${iouId}`,
-    eyebrow: 'Assignment',
-    title: 'Receivable assigned to SPV',
+    preheader: `Sold to SPV — ${iouId}`,
+    eyebrow: 'Sale',
+    title: 'Receivable sold to SPV',
     bodyHtml: `
       <p style="margin:0 0 12px">Ownership of this receivable is now recorded against the SPV in IOU Exchange.</p>
       ${detailsTable([
         ['IOU', iouId],
         ...(trigger ? [['Trigger', trigger] as [string, string]] : []),
       ])}`,
-    ctaLabel: 'View assignment',
+    ctaLabel: 'View sale',
     ctaHref: `${PORTAL_URL()}/spv/assignments`,
   }),
 
@@ -526,7 +526,7 @@ export const templates = {
     eyebrow: 'Supplier update',
     title: 'Buyer rejected your invoice',
     bodyHtml: `
-      <p style="margin:0 0 12px">The buyer rejected verification of your listed invoice. It will not be assigned to the SPV.</p>
+      <p style="margin:0 0 12px">The buyer rejected verification of your listed invoice. It will not be sold to the SPV.</p>
       ${detailsTable([
         ['IOU', iouId],
         ...(reason ? [['Reason', reason] as [string, string]] : []),
@@ -565,7 +565,7 @@ export const emailSubjects = {
   consentDeclined: (iou: string) => `IOU Exchange — consent declined: ${iou}`,
   purchaseNote: (iou: string) => `IOU Exchange — purchase note: ${iou}`,
   paymentReceipt: (iou: string) => `IOU Exchange — payment receipt: ${iou}`,
-  assignment: (iou: string) => `IOU Exchange — assigned: ${iou}`,
+  assignment: (iou: string) => `IOU Exchange — sold: ${iou}`,
   escrowDisburse: (iou: string) => `IOU Exchange — escrow disbursement recorded: ${iou}`,
   escrowCollect: (iou: string) => `IOU Exchange — escrow collection recorded: ${iou}`,
   payment: (iou?: string) => `IOU Exchange — payment update${iou ? `: ${iou}` : ''}`,
@@ -577,6 +577,17 @@ export const emailSubjects = {
   kyc: (name: string) => `IOU Exchange — KYC update: ${name}`,
   programmeBlock: () => 'IOU Exchange — programme limit blocked',
 };
+
+/** Smoke/E2E addresses that Resend rejects and that burn daily quota when attempted. */
+function isNonDeliverableTestAddress(to: string): boolean {
+  const host = String(to).split('@')[1]?.toLowerCase().trim() || '';
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.test')) {
+    return true;
+  }
+  return ['example.com', 'example.org', 'example.net', 'example.edu', 'invalid', 'email.invalid']
+    .some((d) => host === d || host.endsWith(`.${d}`));
+}
 
 export async function sendEmail(payload: EmailPayload): Promise<{ ok: boolean; mode: string; providerMessageId?: string; error?: string }> {
   const provider = process.env.EMAIL_PROVIDER || 'stub';
@@ -609,6 +620,13 @@ export async function sendEmail(payload: EmailPayload): Promise<{ ok: boolean; m
       console.warn('[email] send log failed', e);
     }
   };
+
+  // Never hit a real provider for RFC example / local test domains (smoke matrix burned Resend quota on these).
+  if (isNonDeliverableTestAddress(payload.to)) {
+    console.info('[email:stub] non-deliverable test address', { to: payload.to, subject: payload.subject });
+    await logAttempt({ status: 'stub', mode: 'stub-test-addr' });
+    return { ok: true, mode: 'stub' };
+  }
 
   if (provider === 'resend' && process.env.RESEND_API_KEY) {
     try {

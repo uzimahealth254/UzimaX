@@ -14,7 +14,7 @@ import { QuerySurface } from '@/components/shared/QueryState';
 type RegistryTab = 'assigned' | 'open_to_offer' | 'pending_consent' | 'declined';
 
 const TABS: { id: RegistryTab; label: string }[] = [
-  { id: 'assigned', label: 'Assigned' },
+  { id: 'assigned', label: 'Sold' },
   { id: 'open_to_offer', label: 'Open to offer' },
   { id: 'pending_consent', label: 'Pending consent' },
   { id: 'declined', label: 'Declined / closed' },
@@ -135,7 +135,7 @@ export default function IOURegistryPage() {
           <div className="min-w-0">
             <h2 className="portal-section__title">Registry</h2>
             <p className="portal-section__desc">
-              Standard confirmation auto-assigns; negotiated offers need buyer OTP consent.
+              Standard confirmation completes the sale automatically; negotiated offers need buyer OTP consent.
             </p>
           </div>
           <div className="relative flex-1 sm:flex-none sm:w-56">

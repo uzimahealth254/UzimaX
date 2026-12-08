@@ -79,7 +79,7 @@ export default function ProgramsPage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Financing programmes"
-        subtitle="Buyer / open-market facility limits — enforced server-side on post, offer, and assignment"
+        subtitle="Buyer / open-market facility limits — enforced server-side on post, offer, and sale"
       />
 
       <section className="portal-section">
@@ -212,7 +212,7 @@ export default function ProgramsPage() {
               <EmptyState
                 compact
                 title="No programmes yet"
-                description="Create one using the form above. Limits are hard-blocked on invoice post, offers, and assignment."
+                description="Create one using the form above. Limits are hard-blocked on invoice post, offers, and sale."
               />
             }
           >
