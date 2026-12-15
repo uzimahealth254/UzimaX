@@ -354,6 +354,11 @@ export const programmes = pgTable('programmes', {
    * reference are on record) | waive_for_source (waived when submitted by a trusted source platform via API)
    */
   buyerVerificationRule: text('buyer_verification_rule').default('required'),
+  /**
+   * When false, negotiated SPV offers skip buyer sale-consent OTP after supplier accept
+   * (AfyaX already holds commitment / pre-agreed terms). Default true = consent required.
+   */
+  requireBuyerSaleConsent: boolean('require_buyer_sale_consent').notNull().default(true),
   effectiveFrom: date('effective_from'),
   expiresAt: date('expires_at'),
   status: text('status').default('active'),

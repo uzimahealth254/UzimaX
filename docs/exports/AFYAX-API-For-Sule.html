@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AfyaX ↔ IOUX Integration API</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,650&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+  :root { --ink:#14222a; --teal:#0b3d4a; --teal-deep:#072c36; --sand:#c4a574; --paper:#f7f4ef; --line:#d5cdc0; --muted:#5c6b73; --white:#fffcf7; }
+  * { box-sizing: border-box; }
+  @page { size: A4; margin: 14mm 12mm 16mm; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Source Sans 3",system-ui,sans-serif; font-size:9.5pt; line-height:1.45; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .sheet { max-width:190mm; margin:0 auto; padding:0 2mm 8mm; }
+  .cover { background:linear-gradient(125deg,var(--teal-deep),var(--teal) 55%,#145566); color:var(--paper); padding:22px 20px 18px; margin-bottom:16px; }
+  .cover .brand { font-family:Fraunces,Georgia,serif; font-size:20pt; font-weight:650; line-height:1.1; }
+  .cover .brand small { display:block; margin-top:6px; font-family:"Source Sans 3",sans-serif; font-size:8pt; letter-spacing:.1em; text-transform:uppercase; opacity:.85; font-weight:600; }
+  .cover .meta { margin-top:14px; font-size:8.5pt; opacity:.92; display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; }
+  h1.doc-title { display:none; }
+  h2 { font-family:Fraunces,Georgia,serif; font-size:12pt; color:var(--teal); margin:16px 0 8px; padding-bottom:3px; border-bottom:1px solid var(--sand); page-break-after:avoid; }
+  h3 { font-family:Fraunces,Georgia,serif; font-size:10.5pt; color:var(--teal-deep); margin:12px 0 6px; page-break-after:avoid; }
+  p { margin:0 0 7px; }
+  ul, ol { margin:0 0 8px; padding-left:18px; }
+  li { margin-bottom:3px; }
+  ul.checks { list-style:none; padding-left:0; }
+  ul.checks li.todo::before { content:"☐ "; color:var(--teal); }
+  ul.checks li.done::before { content:"☑ "; color:var(--teal); }
+  table { width:100%; border-collapse:collapse; margin:0 0 10px; font-size:8.2pt; }
+  tr { page-break-inside:avoid; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#ebe4d8; color:var(--teal-deep); font-size:7pt; text-transform:uppercase; letter-spacing:.03em; font-weight:700; }
+  tr:nth-child(even) td { background:rgba(255,255,255,.4); }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:8pt; background:#ebe4d8; padding:1px 4px; }
+  pre.code { background:#12262e; color:#e8f0f2; padding:10px 12px; overflow-x:auto; font-size:7.5pt; line-height:1.35; margin:0 0 10px; page-break-inside:avoid; }
+  pre.code code { background:transparent; color:inherit; padding:0; }
+  blockquote { margin:0 0 12px; padding:10px 12px; border-left:3px solid var(--sand); background:var(--white); font-size:9pt; color:var(--muted); }
+  hr { border:none; border-top:1px solid var(--line); margin:14px 0; }
+  .footer-note { margin-top:18px; padding-top:8px; border-top:1px solid var(--line); font-size:7.5pt; color:var(--muted); display:flex; justify-content:space-between; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="cover">
+      <div class="brand">IOU Exchange<small>AfyaX ↔ IOUX Integration API</small></div>
+      <div class="meta">
+        <div><strong>For</strong> David Sule — AfyaX / SMPLY Store</div>
+        <div><strong>From</strong> Alfred Mulinge — IOUX</div>
+        <div><strong>Date</strong> 14 December 2026</div>
+        <div><strong>Note</strong> No production secrets in this PDF</div>
+      </div>
+    </div>
+    <h1 class="doc-title">AfyaX ↔ IOUX Integration API</h1>
+<p><strong>Document version:</strong> 2.0 — Production UAT  </p>
+<p><strong>Date:</strong> 1 September 2026  </p>
+<p><strong>Prepared for:</strong> David Sule (AfyaX engineering)  </p>
+<p><strong>Prepared by:</strong> Alfred / IOU Exchange (IOUX)</p>
+<p>This document is <strong>self-contained</strong>. You do not need access to the IOUX codebase. Implement against the live API using the credentials and examples below.</p>
+<hr />
+<h2>1. What each system does</h2>
+<table>
+<thead><tr><th>System</th><th>Role</th></tr></thead><tbody>
+<tr><td><strong>AfyaX</strong></td><td>Originates trade data: buyers, suppliers, users, credit sales, buyer repayments</td></tr>
+<tr><td><strong>IOUX</strong></td><td>Independent receivables registry: IOU lifecycle, supplier opt-in, SPV purchase, balance tracking</td></tr>
+<tr><td><strong>SPV</strong> (IOU Exchange Capital)</td><td>Buys IOUs and disburses to suppliers (portal workflow)</td></tr>
+</tbody></table>
+<p><strong>Separate databases.</strong> Cross-reference using IDs returned in API responses (<code>id</code>, <code>uzimaPartyId</code>, <code>iouRegistryId</code>, <code>iouxTransactionId</code>).</p>
+<p><strong>IOUX does not move real money.</strong> AfyaX (or your PSP) settles cash; IOUX records balances and status.</p>
+<hr />
+<h2>2. Production credentials</h2>
+<blockquote>Store in AfyaX secrets manager. Rotate before go-live if this document was emailed in plain text.</blockquote>
+<table>
+<thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>
+<tr><td><strong>API base URL</strong></td><td><code>https://uzimax.onrender.com/api/v1</code></td></tr>
+<tr><td><strong>Platform API key</strong></td><td><code>uzima_&lt;see Render AFYAX_PLATFORM_API_KEY or secure handoff email&gt;</code></td></tr>
+<tr><td><strong>Platform org UUID</strong></td><td><code>785d0f19-b81f-425f-bcb9-ad994d4c885f</code></td></tr>
+<tr><td><strong>Platform party ID</strong></td><td><code>UZ-PLT-9DDFSM</code></td></tr>
+<tr><td><strong>Payment HMAC secret</strong> (AfyaX → IOUX)</td><td><code>&lt;see Render AFYAX_WEBHOOK_SECRET or secure handoff email&gt;</code></td></tr>
+</tbody></table>
+<h3>Your endpoints (IOUX calls you)</h3>
+<table>
+<thead><tr><th>Environment</th><th>Purchase webhook URL</th></tr></thead><tbody>
+<tr><td><strong>Sandbox</strong></td><td><code>https://manager.smplystore.com/api/v1/iou/purchase</code></td></tr>
+<tr><td><strong>Production</strong></td><td><code>https://vendor.afyax.health/api/v1/iou/purchase</code></td></tr>
+</tbody></table>
+<p><strong>Auth:</strong> IP whitelist on AfyaX side (you confirmed you will handle this).</p>
+<p><strong>Health check (no auth):</strong></p>
+<pre class="code"><code class="http">GET https://uzimax.onrender.com/api/v1/health</code></pre>
+<pre class="code"><code class="json">{ "status": "ok", "service": "uzima-api", "version": "2.0.0", "db": "up" }</code></pre>
+<hr />
+<h2>3. Integration model (agreed 1 Sep 2026)</h2>
+<h3>AfyaX → IOUX (REST API)</h3>
+<table>
+<thead><tr><th>#</th><th>Endpoint</th><th>Purpose</th></tr></thead><tbody>
+<tr><td>1</td><td><code>POST /parties</code></td><td>Register or update buyer/supplier org</td></tr>
+<tr><td>2</td><td><code>POST /users</code></td><td>Create portal user for an org</td></tr>
+<tr><td>3</td><td><code>POST /external/invoices</code></td><td>Push credit sale / IOU into IOUX</td></tr>
+<tr><td>4</td><td><code>POST /webhooks/payment-update</code></td><td>Report buyer repayment</td></tr>
+<tr><td>5</td><td><code>GET /ious/{iouRegistryId}</code></td><td>Poll IOU status (optional)</td></tr>
+<tr><td>6</td><td><code>GET /invoices/{id}/status</code></td><td>Poll by invoice UUID (optional)</td></tr>
+</tbody></table>
+<h3>IOUX → AfyaX (one webhook only)</h3>
+<table>
+<thead><tr><th>Event</th><th>When</th><th>Your URL</th></tr></thead><tbody>
+<tr><td><strong>Purchase / transfer</strong></td><td>SPV <strong>disburses</strong> funds to supplier (Delivery vs Settlement complete)</td><td><code>POST /api/v1/iou/purchase</code></td></tr>
+</tbody></table>
+<p><strong>There are no IOUX → AfyaX webhooks</strong> for <code>iou.created</code>, <code>payment_updated</code>, or <code>settled</code>. Use API responses and optional <code>GET</code> polling instead.</p>
+<hr />
+<h2>4. End-to-end workflow</h2>
+<pre class="code"><code class="">AfyaX                          IOUX                           AfyaX
+─────                          ────                           ─────
+1. POST /parties (buyer + supplier)
+   store id + uzimaPartyId
+2. POST /users (checker per org)
+   store iouxUserId
+3. POST /external/invoices
+   store invoiceId + iouRegistryId
+                               → awaiting_opt_in
+                               Supplier opts in (IOUX portal)
+                               → pending_settlement
+                               SPV disburses (IOUX portal)
+                               → disbursed
+                               POST /iou/purchase  ──────────→  mark IOU sold
+4. Buyer pays on AfyaX
+   POST /webhooks/payment-update
+   store iouxTransactionId
+5. Repeat payments until outstandingBalance = 0
+                               → settled (no webhook to AfyaX)</code></pre>
+<h3>DvS rule (Githuku + Sule)</h3>
+<p><strong>Purchase webhook fires only after confirmed disbursement</strong>, not at supplier opt-in/accept. Opt-in moves IOU to <code>pending_settlement</code>; disbursement moves to <code>disbursed</code> and triggers your webhook.</p>
+<hr />
+<h2>5. Authentication</h2>
+<h3>5.1 API key (all AfyaX → IOUX calls)</h3>
+<p>Use either header style:</p>
+<pre class="code"><code class="http">X-API-Key: uzima_&lt;your-platform-api-key&gt;
+Content-Type: application/json</code></pre>
+<pre class="code"><code class="http">Authorization: Bearer uzima_&lt;your-platform-api-key&gt;
+Content-Type: application/json</code></pre>
+<p><strong>API key scopes</strong> (already provisioned):  </p>
+<p><code>parties:read</code>, <code>parties:write</code>, <code>users:read</code>, <code>users:write</code>, <code>invoices:read</code>, <code>invoices:write</code>, <code>payments:write</code></p>
+<p>Invoices created with this key are stamped with <code>sourcePlatformOrgId: 785d0f19-b81f-425f-bcb9-ad994d4c885f</code>.</p>
+<h3>5.2 Payment webhook HMAC (<code>POST /webhooks/payment-update</code>)</h3>
+<p>Required headers:</p>
+<pre class="code"><code class="http">X-API-Key: uzima_…
+X-AfyaX-Signature: &lt;hex-hmac-sha256&gt;
+X-AfyaX-Timestamp: &lt;unix-seconds **or** unix-milliseconds&gt;</code></pre>
+<p><strong>Sign the raw JSON body:</strong></p>
+<pre class="code"><code class="">payload_to_sign = timestamp + "." + raw_json_body
+signature = HMAC_SHA256(secret=AFYAX_WEBHOOK_SECRET, payload_to_sign)
+header_value = signature_as_lowercase_hex   // or prefix "sha256=" + hex</code></pre>
+<p><strong>Node.js example:</strong></p>
+<pre class="code"><code class="javascript">const crypto = require('crypto');
+
+function signPaymentWebhook(bodyObject, secret) {
+  const timestamp = Math.floor(Date.now() / 1000).toString(); // unix seconds — milliseconds also accepted
+  const rawBody = JSON.stringify(bodyObject);
+  const signature = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest('hex');
+  return { timestamp, signature, rawBody };
+}
+
+// Usage
+const secret = process.env.AFYAX_WEBHOOK_SECRET; // from secure handoff
+const body = {
+  iouRegistryId: 'IOU-KE-2026-00001-0',
+  amountPaid: 250000,
+  outstandingBalance: 1250000,
+  idempotencyKey: 'AFX-PAY-unique-id-001',
+};
+const { timestamp, signature, rawBody } = signPaymentWebhook(body, secret);
+// POST with headers X-AfyaX-Timestamp, X-AfyaX-Signature, body = rawBody</code></pre>
+<p><strong>Rules:</strong></p>
+<ul>
+<li>Timestamp must be within <strong>±5 minutes</strong> of server time.</li>
+<li>Always send the <strong>exact</strong> raw bytes you signed (do not re-serialize on the server).</li>
+<li>Include <code>idempotencyKey</code> (min 8 chars) on every payment — duplicates return <code>{ duplicate: true }</code> with the same <code>iouxTransactionId</code>.</li>
+</ul>
+<hr />
+<h2>6. API reference</h2>
+<h3>6.1 Create or update organisation</h3>
+<pre class="code"><code class="http">POST /api/v1/parties</code></pre>
+<p><strong>Upsert:</strong> If <code>afyaxId</code> already exists, returns <strong>200</strong> and updates metadata. Otherwise <strong>201</strong>.</p>
+<p><strong>Request:</strong></p>
+<pre class="code"><code class="json">{
+  "name": "Savannah Pharma Ltd",
+  "orgType": "supplier",
+  "afyaxId": "AFX-SUP-001",
+  "registrationNo": "CPR/123456",
+  "kraPin": "A123456789Z",
+  "contactEmail": "finance@savannah.ke",
+  "contactPhone": "+254700000000",
+  "county": "Nairobi",
+  "businessType": "pharmacy",
+  "kycStatus": "verified",
+  "kycVerifiedAt": "2026-08-01T00:00:00Z",
+  "ppbRegistration": "PPB-123",
+  "ppbLicence": "LIC-456",
+  "kycDocuments": [
+    {
+      "docType": "certificate_of_incorporation",
+      "fileUrl": "https://your-cdn.example/cert.pdf"
+    }
+  ]
+}</code></pre>
+<table>
+<thead><tr><th>Field</th><th>Required</th><th>Notes</th></tr></thead><tbody>
+<tr><td><code>name</code></td><td>Yes</td><td>Legal / trading name</td></tr>
+<tr><td><code>orgType</code></td><td>Yes</td><td><code>buyer</code> or <code>supplier</code></td></tr>
+<tr><td><code>afyaxId</code></td><td>Recommended</td><td>Your stable org ID — used for upsert</td></tr>
+<tr><td><code>kycStatus</code></td><td>No</td><td><code>pending</code> \</td><td><code>verified</code> \</td><td><code>rejected</code> — send <code>verified</code> if KYC done on AfyaX</td></tr>
+</tbody></table>
+<p><strong>Response (201 / 200):</strong></p>
+<pre class="code"><code class="json">{
+  "id": "1fdf3a13-6d04-4119-97c0-4a7c844fa55e",
+  "uzimaPartyId": "UZ-SUP-FC4OKR",
+  "organisationId": "1fdf3a13-6d04-4119-97c0-4a7c844fa55e",
+  "existing": false
+}</code></pre>
+<p><strong>Store in AfyaX DB:</strong> <code>id</code> (IOUX org UUID), <code>uzimaPartyId</code> (human-readable party code).</p>
+<hr />
+<h3>6.2 Get organisation</h3>
+<pre class="code"><code class="http">GET /api/v1/parties/{uzimaPartyId}
+GET /api/v1/organisations/{uuid-or-uzimaPartyId}</code></pre>
+<hr />
+<h3>6.3 Create user</h3>
+<pre class="code"><code class="http">POST /api/v1/users</code></pre>
+<p><strong>Upsert:</strong> By <code>afyaxUserId</code> or email. Returns <strong>201</strong> or <strong>200</strong>.</p>
+<p><strong>Request:</strong></p>
+<pre class="code"><code class="json">{
+  "email": "director@savannah.ke",
+  "fullName": "Jane Director",
+  "role": "supplier",
+  "orgId": "1fdf3a13-6d04-4119-97c0-4a7c844fa55e",
+  "afyaxUserId": "AFX-USER-42",
+  "phone": "+254711111111",
+  "isSignatory": true,
+  "capacity": "checker",
+  "sendInviteEmail": true
+}</code></pre>
+<table>
+<thead><tr><th>Field</th><th>Required</th><th>Notes</th></tr></thead><tbody>
+<tr><td><code>orgId</code> or <code>uzimaPartyId</code></td><td>Yes (one of)</td><td>Links user to org from step 6.1</td></tr>
+<tr><td><code>role</code></td><td>Yes</td><td>Must match org type: <code>buyer</code> or <code>supplier</code></td></tr>
+<tr><td><code>capacity</code></td><td>If signatory</td><td><code>maker</code> \</td><td><code>checker</code> \</td><td><code>both</code></td></tr>
+<tr><td><code>sendInviteEmail</code></td><td>No</td><td>Default true — IOUX emails temp password</td></tr>
+</tbody></table>
+<p><strong>Response:</strong></p>
+<pre class="code"><code class="json">{
+  "id": "uuid",
+  "iouxUserId": "uuid",
+  "email": "director@savannah.ke",
+  "fullName": "Jane Director",
+  "role": "supplier",
+  "orgId": "uuid",
+  "afyaxUserId": "AFX-USER-42",
+  "existing": false,
+  "emailSent": true
+}</code></pre>
+<hr />
+<h3>6.4 Submit invoice / IOU (buyer credit sale)</h3>
+<p>When a buyer purchases on credit in AfyaX and the supplier may sell the receivable on IOUX:</p>
+<pre class="code"><code class="http">POST /api/v1/external/invoices</code></pre>
+<p><strong>Request:</strong></p>
+<pre class="code"><code class="json">{
+  "submissionType": "buyer_credit_sale",
+  "buyerOrgId": "uuid-from-parties",
+  "supplierPartyId": "UZ-SUP-FC4OKR",
+  "invoiceNumber": "INV-2026-0042",
+  "externalInvoiceId": "AFX-INV-0042",
+  "externalOrderId": "ORD-9912",
+  "faceValue": 1500000,
+  "currency": "KES",
+  "issueDate": "2026-08-01",
+  "dueDate": "2026-11-15",
+  "commitmentToPay": true,
+  "listedAmount": 1500000,
+  "supportingDocs": [
+    {
+      "name": "invoice.pdf",
+      "fileUrl": "https://your-cdn.example/inv.pdf",
+      "docType": "invoice"
+    }
+  ],
+  "lineItems": [
+    { "description": "Medical supplies", "quantity": 1, "amount": 1500000 }
+  ]
+}</code></pre>
+<table>
+<thead><tr><th>Field</th><th>Required</th><th>Notes</th></tr></thead><tbody>
+<tr><td>Buyer / supplier</td><td>Yes</td><td>Use <code>buyerOrgId</code> + <code>supplierPartyId</code>, or any mix of UUID / party ID</td></tr>
+<tr><td><code>faceValue</code></td><td>Yes</td><td>Invoice face value (KES)</td></tr>
+<tr><td><code>issueDate</code>, <code>dueDate</code></td><td>Yes</td><td>ISO date <code>YYYY-MM-DD</code></td></tr>
+<tr><td><code>dueDate − issueDate</code></td><td>—</td><td><strong>Max 120 days</strong> (programme limit)</td></tr>
+<tr><td><code>commitmentToPay</code></td><td>Yes for credit sale</td><td>Should be <code>true</code></td></tr>
+<tr><td><code>listedAmount</code></td><td>No</td><td>Partial sale amount; default = <code>faceValue</code></td></tr>
+<tr><td><code>externalInvoiceId</code></td><td>Recommended</td><td>Your ID for reconciliation</td></tr>
+</tbody></table>
+<p><strong>Response (201):</strong></p>
+<pre class="code"><code class="json">{
+  "invoiceId": "uuid",
+  "id": "uuid",
+  "iouRegistryId": "IOU-KE-2026-00001-0",
+  "status": "awaiting_opt_in",
+  "sourcePlatformOrgId": "785d0f19-b81f-425f-bcb9-ad994d4c885f",
+  "submissionType": "buyer_credit_sale"
+}</code></pre>
+<p><strong>Store in AfyaX:</strong> <code>invoiceId</code>, <code>iouRegistryId</code>. The <code>iouRegistryId</code> format (<code>IOU-KE-…</code>) is accepted as <code>ioux_id</code> everywhere.</p>
+<p><strong>Alias:</strong> <code>POST /api/v1/ious</code> — same body, same response.</p>
+<hr />
+<h3>6.5 Supplier-listed path (optional)</h3>
+<pre class="code"><code class="json">{
+  "submissionType": "supplier_list",
+  "buyerOrgId": "uuid",
+  "supplierOrgId": "uuid",
+  "faceValue": 2000000,
+  "listedAmount": 2000000,
+  "issueDate": "2026-08-01",
+  "dueDate": "2026-11-29",
+  "supportingDocs": [{ "name": "invoice.pdf", "fileUrl": "https://...", "docType": "invoice" }]
+}</code></pre>
+<p>Starts at <code>awaiting_buyer_verification</code> → buyer verifies in IOUX portal.</p>
+<hr />
+<h3>6.6 Read IOU status</h3>
+<pre class="code"><code class="http">GET /api/v1/ious/{iouRegistryId}
+GET /api/v1/invoices/{invoiceId}/status</code></pre>
+<p><strong>Example:</strong></p>
+<pre class="code"><code class="http">GET /api/v1/ious/IOU-KE-2026-00001-0
+X-API-Key: uzima_…</code></pre>
+<p>Returns invoice fields, <code>statusHistory</code>, and <code>assignment</code> if present.</p>
+<hr />
+<h3>6.7 Post buyer payment</h3>
+<pre class="code"><code class="http">POST /api/v1/webhooks/payment-update</code></pre>
+<p><strong>Request (signed — see §5.2):</strong></p>
+<pre class="code"><code class="json">{
+  "iouRegistryId": "IOU-KE-2026-00001-0",
+  "amountPaid": 250000,
+  "outstandingBalance": 1250000,
+  "nextDueDate": "2026-09-15",
+  "paymentMethod": "mpesa",
+  "idempotencyKey": "AFX-PAY-unique-id-001"
+}</code></pre>
+<p>Use <code>invoiceId</code> (UUID) instead of <code>iouRegistryId</code> if you prefer — one is required.</p>
+<p><strong>Response (success):</strong></p>
+<pre class="code"><code class="json">{
+  "invoiceId": "uuid",
+  "iouRegistryId": "IOU-KE-2026-00001-0",
+  "iouxTransactionId": "uuid",
+  "amountPaid": 250000,
+  "outstandingBalance": 1250000,
+  "received": true,
+  "settled": false
+}</code></pre>
+<p><strong>Duplicate idempotency key:</strong></p>
+<pre class="code"><code class="json">{
+  "ok": true,
+  "duplicate": true,
+  "invoiceId": "uuid",
+  "iouxTransactionId": "same-uuid-as-first-call",
+  "update": { }
+}</code></pre>
+<p>When <code>outstandingBalance</code> is <code>0</code>, IOUX sets status <code>settled</code> and returns <code>"settled": true</code>. <strong>No webhook</strong> is sent to AfyaX — use the API response.</p>
+<hr />
+<h2>7. Inbound webhook — implement on AfyaX</h2>
+<p>IOUX calls <strong>your</strong> endpoint when SPV disbursement completes.</p>
+<pre class="code"><code class="http">POST https://manager.smplystore.com/api/v1/iou/purchase
+Content-Type: application/json</code></pre>
+<p><strong>Body IOUX sends:</strong></p>
+<pre class="code"><code class="json">{
+  "buyer_name": "Savannah Hospital",
+  "ioux_id": "IOU-KE-2026-00001-0",
+  "payment_method": "bank",
+  "amount": 475000.00,
+  "transaction_id": "IOUX-TXN-abc123def456",
+  "bank_reference": "IOUX-TXN-abc123def456"
+}</code></pre>
+<table>
+<thead><tr><th>Field</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>buyer_name</code></td><td>Buyer org name at time of disbursement</td></tr>
+<tr><td><code>ioux_id</code></td><td>IOU registry ID — same as <code>iouRegistryId</code> from API</td></tr>
+<tr><td><code>payment_method</code></td><td><code>bank</code> \</td><td><code>mpesa</code> \</td><td><code>wallet</code></td></tr>
+<tr><td><code>amount</code></td><td>SPV purchase / disbursement amount (KES)</td></tr>
+<tr><td><code>transaction_id</code></td><td>IOUX settlement reference — <strong>store for reconciliation</strong></td></tr>
+<tr><td><code>bank_reference</code></td><td>Same as <code>transaction_id</code> when <code>payment_method</code> is <code>bank</code></td></tr>
+</tbody></table>
+<p><strong>Your handler should:</strong></p>
+<ol>
+<li>Return <strong>HTTP 200</strong> on success.</li>
+<li>Mark the IOU as sold / transferred in AfyaX.</li>
+<li>Restrict supplier actions on that IOU per your product rules.</li>
+<li>Continue accepting buyer payments via <code>POST /webhooks/payment-update</code> (step 6.7).</li>
+</ol>
+<hr />
+<h2>8. Status reference</h2>
+<table>
+<thead><tr><th>IOUX <code>status</code></th><th>Meaning for AfyaX UI</th></tr></thead><tbody>
+<tr><td><code>awaiting_opt_in</code></td><td>Waiting for supplier to opt in on IOUX</td></tr>
+<tr><td><code>awaiting_buyer_verification</code></td><td>Supplier-listed; buyer must verify</td></tr>
+<tr><td><code>pending_settlement</code></td><td>Accepted; waiting for SPV disbursement (DvS)</td></tr>
+<tr><td><code>disbursed</code></td><td>SPV paid supplier — purchase webhook should have fired</td></tr>
+<tr><td><code>assigned</code></td><td>Legacy / in-flight assignments</td></tr>
+<tr><td><code>settled</code></td><td>Buyer fully repaid (per your payment posts)</td></tr>
+<tr><td><code>opt_in_declined</code></td><td>Supplier declined — terminal</td></tr>
+<tr><td><code>buyer_rejected</code></td><td>Buyer rejected — terminal</td></tr>
+</tbody></table>
+<p>Poll <code>GET /ious/{iouRegistryId}</code> if you need to refresh UI after portal actions.</p>
+<hr />
+<h2>9. Error responses</h2>
+<p>All errors return JSON:</p>
+<pre class="code"><code class="json">{
+  "error": "error_code",
+  "message": "Human-readable description"
+}</code></pre>
+<table>
+<thead><tr><th>HTTP</th><th><code>error</code> code</th><th>Typical cause</th></tr></thead><tbody>
+<tr><td>400</td><td><code>validation_error</code></td><td>Missing buyer/supplier, invalid dates</td></tr>
+<tr><td>400</td><td><code>programme_tenor</code></td><td>Due date more than 120 days from issue</td></tr>
+<tr><td>400</td><td><code>buyer_not_found</code></td><td>Unknown <code>buyerPartyId</code> / <code>buyerOrgId</code></td></tr>
+<tr><td>400</td><td><code>supplier_not_found</code></td><td>Unknown supplier ID</td></tr>
+<tr><td>401</td><td><code>unauthorized</code></td><td>Missing or invalid API key</td></tr>
+<tr><td>401</td><td><code>invalid_signature</code></td><td>Payment webhook HMAC failed</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>API key missing required scope</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>Invoice / party / user not found</td></tr>
+<tr><td>409</td><td>various</td><td>Business rule conflict</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>Too many requests — back off and retry</td></tr>
+<tr><td>500</td><td><code>internal_error</code></td><td>Server error — retry with backoff</td></tr>
+</tbody></table>
+<hr />
+<h2>10. What AfyaX should NOT do</h2>
+<ul>
+<li><strong>Do not</strong> set SPV discount or purchase price — IOUX/SPV owns pricing.</li>
+<li><strong>Do not</strong> expect IOUX to pull from AfyaX — always <strong>push</strong> via API.</li>
+<li><strong>Do not</strong> implement listeners for <code>iou.created</code> / <code>payment_updated</code> / <code>settled</code> from IOUX — they are not sent.</li>
+<li><strong>Do not</strong> duplicate full KYC if already verified — send <code>kycStatus: "verified"</code> and document URLs.</li>
+</ul>
+<hr />
+<h2>11. UAT checklist (minimum)</h2>
+<table>
+<thead><tr><th>Step</th><th>Action</th><th>Pass criteria</th></tr></thead><tbody>
+<tr><td>1</td><td><code>GET /health</code></td><td><code>status: ok</code></td></tr>
+<tr><td>2</td><td><code>POST /parties</code> buyer + supplier</td><td>Receive <code>uzimaPartyId</code> for each</td></tr>
+<tr><td>3</td><td><code>POST /users</code> one checker per org</td><td><code>emailSent: true</code></td></tr>
+<tr><td>4</td><td><code>POST /external/invoices</code></td><td><code>status: awaiting_opt_in</code>, valid <code>iouRegistryId</code></td></tr>
+<tr><td>5</td><td>Supplier opts in (IOUX portal — Alfred assists)</td><td>Status → <code>pending_settlement</code></td></tr>
+<tr><td>6</td><td>SPV disburses (IOUX portal)</td><td>AfyaX receives <code>POST /iou/purchase</code></td></tr>
+<tr><td>7</td><td><code>POST /webhooks/payment-update</code> partial payment</td><td><code>iouxTransactionId</code> returned</td></tr>
+<tr><td>8</td><td>Repeat same <code>idempotencyKey</code></td><td><code>duplicate: true</code>, same <code>iouxTransactionId</code></td></tr>
+<tr><td>9</td><td>Payment with <code>outstandingBalance: 0</code></td><td><code>settled: true</code></td></tr>
+</tbody></table>
+<hr />
+<h2>12. Quick test commands</h2>
+<p><strong>PowerShell (parties):</strong></p>
+<pre class="code"><code class="powershell">$apiKey = "&lt;your-platform-api-key&gt;"
+$h = @{ "X-API-Key" = $apiKey; "Content-Type" = "application/json" }
+
+Invoke-RestMethod -Uri "https://uzimax.onrender.com/api/v1/parties" -Method POST -Headers $h -Body (@{
+  name = "UAT Test Supplier"
+  orgType = "supplier"
+  afyaxId = "AFX-UAT-SUP-001"
+  kycStatus = "verified"
+  contactEmail = "uat@example.com"
+} | ConvertTo-Json)</code></pre>
+<p><strong>cURL (health):</strong></p>
+<pre class="code"><code class="bash">curl -s https://uzimax.onrender.com/api/v1/health</code></pre>
+<hr />
+<h2>13. Support</h2>
+<table>
+<thead><tr><th>Topic</th><th>Contact</th></tr></thead><tbody>
+<tr><td>IOUX API / UAT scheduling</td><td>Alfred</td></tr>
+<tr><td>AfyaX product / FileBase</td><td>David Sule</td></tr>
+<tr><td>Business / pilot companies</td><td>Githuku</td></tr>
+<tr><td>Legal</td><td>IKM</td></tr>
+</tbody></table>
+<hr />
+<h2>14. Changelog</h2>
+<table>
+<thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>2.0</td><td>1 Sep 2026</td><td>Production URLs + credentials; DvS model; single purchase webhook; <code>iouxTransactionId</code> on payments</td></tr>
+<tr><td>1.2</td><td>31 Aug 2026</td><td>Initial sandbox handoff</td></tr>
+</tbody></table>
+    <div class="footer-note">
+      <span>IOUX-DEPLOY-SULE-001 · Shareable deploy guide</span>
+      <span>ioux.africa</span>
+    </div>
+  </div>
+</body>
+</html>

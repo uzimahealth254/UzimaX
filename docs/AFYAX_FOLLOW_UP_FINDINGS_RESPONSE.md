@@ -32,6 +32,19 @@ Source: `docs/AfyaX_IOUX_Follow_Up_System_Review_Findings.pdf` + David emails (2
 | 2.15 | Dedicated admin activity log | HIGH | Done |
 | 2.16 | Portal activity logs | HIGH | Done |
 
+## Email agenda close-out (14 Dec 2026)
+
+| Agenda | Status after remaining-items pass |
+|--------|-----------------------------------|
+| N1 Activity + API | Done — partner audits scoped to supplier org |
+| N3 Failed webhooks in logs | Done — `webhook.delivery_failed` audit for related orgs |
+| #5 Outbound payment updates | Done — emit `iou.payment_updated` (needs AfyaX lifecycle URL to land) |
+| #11 Configurable buyer approval | Done — `requireBuyerSaleConsent` on programmes |
+| #12 Escrow vs SPV | Done framing — nav **PSP settlement**; cash still via PSP |
+| SMPLY funded E2E / lifecycle URLs / live OTP | Still needs Sule |
+
+See `docs/MEETING_READINESS_SULE.md`.
+
 ## Meeting-only / next call with Sule (not code blockers)
 
 David confirmed points **2** (lifecycle URLs) and **3** (joint retest window) are for the next meeting once a time is agreed.

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Meeting readiness — David Sule / AfyaX (updated)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,650&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+  :root { --ink:#14222a; --teal:#0b3d4a; --teal-deep:#072c36; --sand:#c4a574; --paper:#f7f4ef; --line:#d5cdc0; --muted:#5c6b73; --white:#fffcf7; }
+  * { box-sizing: border-box; }
+  @page { size: A4; margin: 14mm 12mm 16mm; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Source Sans 3",system-ui,sans-serif; font-size:9.5pt; line-height:1.45; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .sheet { max-width:190mm; margin:0 auto; padding:0 2mm 8mm; }
+  .cover { background:linear-gradient(125deg,var(--teal-deep),var(--teal) 55%,#145566); color:var(--paper); padding:22px 20px 18px; margin-bottom:16px; }
+  .cover .brand { font-family:Fraunces,Georgia,serif; font-size:20pt; font-weight:650; line-height:1.1; }
+  .cover .brand small { display:block; margin-top:6px; font-family:"Source Sans 3",sans-serif; font-size:8pt; letter-spacing:.1em; text-transform:uppercase; opacity:.85; font-weight:600; }
+  .cover .meta { margin-top:14px; font-size:8.5pt; opacity:.92; display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; }
+  h1.doc-title { display:none; }
+  h2 { font-family:Fraunces,Georgia,serif; font-size:12pt; color:var(--teal); margin:16px 0 8px; padding-bottom:3px; border-bottom:1px solid var(--sand); page-break-after:avoid; }
+  h3 { font-family:Fraunces,Georgia,serif; font-size:10.5pt; color:var(--teal-deep); margin:12px 0 6px; page-break-after:avoid; }
+  p { margin:0 0 7px; }
+  ul, ol { margin:0 0 8px; padding-left:18px; }
+  li { margin-bottom:3px; }
+  ul.checks { list-style:none; padding-left:0; }
+  ul.checks li.todo::before { content:"☐ "; color:var(--teal); }
+  ul.checks li.done::before { content:"☑ "; color:var(--teal); }
+  table { width:100%; border-collapse:collapse; margin:0 0 10px; font-size:8.2pt; }
+  tr { page-break-inside:avoid; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#ebe4d8; color:var(--teal-deep); font-size:7pt; text-transform:uppercase; letter-spacing:.03em; font-weight:700; }
+  tr:nth-child(even) td { background:rgba(255,255,255,.4); }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:8pt; background:#ebe4d8; padding:1px 4px; }
+  pre.code { background:#12262e; color:#e8f0f2; padding:10px 12px; overflow-x:auto; font-size:7.5pt; line-height:1.35; margin:0 0 10px; page-break-inside:avoid; }
+  pre.code code { background:transparent; color:inherit; padding:0; }
+  blockquote { margin:0 0 12px; padding:10px 12px; border-left:3px solid var(--sand); background:var(--white); font-size:9pt; color:var(--muted); }
+  hr { border:none; border-top:1px solid var(--line); margin:14px 0; }
+  .footer-note { margin-top:18px; padding-top:8px; border-top:1px solid var(--line); font-size:7.5pt; color:var(--muted); display:flex; justify-content:space-between; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="cover">
+      <div class="brand">IOU Exchange<small>Meeting readiness — David Sule / AfyaX (updated)</small></div>
+      <div class="meta">
+        <div><strong>For</strong> David Sule — AfyaX / SMPLY Store</div>
+        <div><strong>From</strong> Alfred Mulinge — IOUX</div>
+        <div><strong>Date</strong> 14 December 2026</div>
+        <div><strong>Note</strong> No production secrets in this PDF</div>
+      </div>
+    </div>
+    <h1 class="doc-title">Meeting readiness — David Sule / AfyaX (updated)</h1>
+<p><strong>Updated:</strong> 14 Dec 2026 (post remaining-items close-out)</p>
+<h2>Just finished on IOUX (this session)</h2>
+<table>
+<thead><tr><th>Item</th><th>Change</th></tr></thead><tbody>
+<tr><td><strong>N1</strong> Vendor Activity + API</td><td>Partner <code>opt_in.api</code> / <code>offer.api_*</code> audits now set <code>orgId = supplierOrgId</code> so Organisation activity shows AfyaX-driven actions</td></tr>
+<tr><td><strong>N3</strong> Failed webhooks</td><td>Outbound delivery failures write <code>webhook.delivery_failed</code> into audit for platform + buyer + supplier orgs; Admin Integrations still has delivery table + retry</td></tr>
+<tr><td><strong>#5</strong> Payment updates out</td><td><code>applyPaymentUpdate</code> now emits <code>iou.payment_updated</code> (delivered when lifecycle URL + event enabled on the integration)</td></tr>
+<tr><td><strong>#11</strong> Configurable buyer approval</td><td>Programme flag <code>requireBuyerSaleConsent</code> (default true). Admin → Programmes can skip negotiated buyer OTP when AfyaX already holds commitment. Portal + partner offer-accept honour it</td></tr>
+<tr><td><strong>#12</strong> Escrow separation</td><td>SPV/Admin nav relabelled <strong>PSP settlement</strong>; page copy states escrow is external (PSP/bank), IOUX only records legs</td></tr>
+<tr><td><strong>#10 / #13</strong> Pricing</td><td>Already documented in <code>docs/PRICING_DISCOUNT.md</code> — formula + fee split (not a silent bug)</td></tr>
+</tbody></table>
+<h2>Migration</h2>
+<p><code>server/db/migrations/0007_buyer_sale_consent.sql</code> is applied on boot via <code>ensureSchema</code>.</p>
+<h2>Still needs Sule / joint demo (not code)</h2>
+<ol>
+<li>Funded SMPLY wallet top-up + keys for live money path  </li>
+<li>AfyaX lifecycle webhook URLs (sandbox + prod) so <code>iou.payment_updated</code> / settled actually land  </li>
+<li>Outbound API key / signature confirm for purchase webhook  </li>
+<li>Live OTP email/SMS proof on production (demo OTP is local/dev only)  </li>
+<li>Reproduce any SPV “offer submit error” with IOU id + API error code  </li>
+</ol>
+<h2>Demo script for the call</h2>
+<ol>
+<li>Admin → Programmes → show <strong>Buyer sale consent</strong> toggle  </li>
+<li>Supplier opt-in modal → face / discount / fees / net  </li>
+<li>Partner API: <code>POST /external/opt-ins</code> then vendor <strong>Organisation activity</strong> shows <code>opt_in.api</code>  </li>
+<li>SPV offer → supplier accept → (consent or skip per programme) → <strong>PSP settlement</strong> / Complete purchase  </li>
+<li>Admin → Integrations → webhook deliveries (success or failed with audit trail)</li>
+</ol>
+<h2>Docs to hand over</h2>
+<ul>
+<li><code>docs/PRICING_DISCOUNT.md</code>  </li>
+<li><code>docs/AFYAX_API_FOR_SULE.md</code> / Partner API handbook PDF in <code>docs/exports/</code>  </li>
+<li><code>docs/FULL_SYSTEM_E2E_RESULTS.md</code>  </li>
+<li>This file  </li>
+</ul>
+    <div class="footer-note">
+      <span>IOUX-DEPLOY-SULE-001 · Shareable deploy guide</span>
+      <span>ioux.africa</span>
+    </div>
+  </div>
+</body>
+</html>

@@ -297,6 +297,9 @@ async function deliverWebhook(opts: {
   eventType: IouxWebhookEvent;
   payload: Record<string, unknown>;
   extra?: Record<string, unknown>;
+  /** Orgs that should see failure rows in Organisation activity (N3). */
+  relatedOrgIds?: Array<string | null | undefined>;
+  invoiceId?: string | null;
 }): Promise<void> {
   const [cfg] = await db.select().from(s.platformIntegrations)
     .where(eq(s.platformIntegrations.platformOrgId, opts.platformOrgId))
@@ -372,6 +375,33 @@ async function deliverWebhook(opts: {
     status: 'failed',
     lastError: lastError || 'delivery failed',
   }).where(eq(s.webhookDeliveries.id, delivery.id));
+
+  // N3 — failed outbound webhooks must be visible for traceability (org activity + admin).
+  try {
+    const { writeAudit } = await import('../middleware/audit.js');
+    const orgIds = Array.from(new Set(
+      [opts.platformOrgId, ...(opts.relatedOrgIds || [])].filter((id): id is string => Boolean(id)),
+    ));
+    for (const orgId of orgIds) {
+      await writeAudit({
+        action: 'webhook.delivery_failed',
+        resourceType: 'webhook_delivery',
+        resourceId: delivery.id,
+        orgId,
+        details: {
+          eventType: opts.eventType,
+          eventId: deliveryEventId,
+          targetUrl: plan.targetUrl,
+          httpStatus: httpStatus || null,
+          attempts: maxAttempts,
+          lastError: (lastError || 'delivery failed').slice(0, 500),
+          invoiceId: opts.invoiceId || null,
+        },
+      });
+    }
+  } catch (auditErr) {
+    console.warn('[webhook] failed to audit delivery failure', auditErr);
+  }
 }
 
 /** Fire-and-forget — never blocks the main request path */
@@ -388,7 +418,14 @@ export function emitPlatformWebhook(
       if (!platformOrgId) return;
       const payload = await buildInvoiceWebhookPayload(invoiceId, extra);
       if (!payload) return;
-      await deliverWebhook({ platformOrgId, eventType, payload, extra });
+      await deliverWebhook({
+        platformOrgId,
+        eventType,
+        payload,
+        extra,
+        invoiceId,
+        relatedOrgIds: [inv.supplierOrgId, inv.buyerOrgId, inv.sourcePlatformOrgId],
+      });
     } catch (err) {
       console.error('[webhook] emit failed', eventType, invoiceId, err);
     }
@@ -441,6 +478,16 @@ export async function retryWebhookDelivery(deliveryId: string): Promise<typeof s
       attempts: row.attempts + 1,
       lastError: errText,
     }).where(eq(s.webhookDeliveries.id, row.id)).returning();
+    try {
+      const { writeAudit } = await import('../middleware/audit.js');
+      await writeAudit({
+        action: 'webhook.delivery_failed',
+        resourceType: 'webhook_delivery',
+        resourceId: row.id,
+        orgId: row.platformOrgId,
+        details: { eventType: row.eventType, lastError: errText, via: 'retry' },
+      });
+    } catch { /* non-blocking */ }
     return updated;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -449,6 +496,16 @@ export async function retryWebhookDelivery(deliveryId: string): Promise<typeof s
       attempts: row.attempts + 1,
       lastError: msg,
     }).where(eq(s.webhookDeliveries.id, row.id)).returning();
+    try {
+      const { writeAudit } = await import('../middleware/audit.js');
+      await writeAudit({
+        action: 'webhook.delivery_failed',
+        resourceType: 'webhook_delivery',
+        resourceId: row.id,
+        orgId: row.platformOrgId,
+        details: { eventType: row.eventType, lastError: msg, via: 'retry' },
+      });
+    } catch { /* non-blocking */ }
     return updated;
   }
 }

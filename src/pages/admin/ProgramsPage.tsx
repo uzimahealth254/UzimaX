@@ -21,6 +21,7 @@ export default function ProgramsPage() {
     discountBandMinBps: '350',
     discountBandMaxBps: '650',
     buyerVerificationRule: 'required',
+    requireBuyerSaleConsent: true,
     effectiveFrom: '',
     expiresAt: '',
   });
@@ -42,6 +43,7 @@ export default function ProgramsPage() {
         discountBandMinBps: Number(form.discountBandMinBps),
         discountBandMaxBps: Number(form.discountBandMaxBps),
         buyerVerificationRule: form.buyerVerificationRule,
+        requireBuyerSaleConsent: form.requireBuyerSaleConsent,
         effectiveFrom: form.effectiveFrom || null,
         expiresAt: form.expiresAt || null,
       });
@@ -72,6 +74,18 @@ export default function ProgramsPage() {
       refetchAll();
     } catch {
       toast.error('Close failed');
+    }
+  };
+
+  const toggleSaleConsent = async (id: string, current: boolean | undefined) => {
+    try {
+      const next = !(current !== false);
+      await api.patch(`/programmes/${id}`, { requireBuyerSaleConsent: next });
+      toast.success(next ? 'Buyer sale consent required' : 'Buyer sale consent skipped for negotiated offers');
+      qc.invalidateQueries({ queryKey: ['programmes'] });
+      refetchAll();
+    } catch {
+      toast.error('Could not update sale-consent setting');
     }
   };
 
@@ -162,6 +176,17 @@ export default function ProgramsPage() {
                 <option value="waive_with_commitment">Waive when commitment and standing-order reference are on record</option>
                 <option value="waive_for_source">Waive when a source platform submits the IOU</option>
                 <option value="waived">Waived</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-[#5A6B7D]">Buyer sale consent (negotiated offers)</label>
+              <select
+                className="field-input mt-1 !min-h-[34px] text-xs"
+                value={form.requireBuyerSaleConsent ? 'required' : 'skipped'}
+                onChange={(e) => setForm({ ...form, requireBuyerSaleConsent: e.target.value === 'required' })}
+              >
+                <option value="required">Required — buyer OTP after supplier accepts SPV offer</option>
+                <option value="skipped">Skipped — AfyaX / programme already holds commitment</option>
               </select>
             </div>
             <div>
@@ -261,6 +286,18 @@ export default function ProgramsPage() {
                       <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/6 p-2">
                         <p className="text-[10px] font-semibold text-[#5A6B7D]">Max tenor</p>
                         <p className="font-mono font-bold text-[#0E1F1A] mt-0.5">{p.maxTenorDays} days</p>
+                      </div>
+                      <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/6 p-2 col-span-2">
+                        <p className="text-[10px] font-semibold text-[#5A6B7D]">Buyer sale consent (negotiated)</p>
+                        <button
+                          type="button"
+                          className="mt-1 text-[11px] font-bold text-[#0E1F1A] underline"
+                          onClick={() => toggleSaleConsent(p.id, (p as { requireBuyerSaleConsent?: boolean }).requireBuyerSaleConsent)}
+                        >
+                          {(p as { requireBuyerSaleConsent?: boolean }).requireBuyerSaleConsent === false
+                            ? 'Skipped — click to require'
+                            : 'Required — click to skip'}
+                        </button>
                       </div>
                       {p.buyerSublimit != null && (
                         <div className="rounded-md bg-[#f7faf6] border border-[#0E1F1A]/6 p-2">

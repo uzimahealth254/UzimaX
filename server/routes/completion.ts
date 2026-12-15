@@ -421,7 +421,8 @@ completionRouter.post('/external/opt-ins', apiKeyAuth, requireScope('invoices:wr
         await writeAudit({
           actorId: actor.id, actorEmail: actor.email, action: 'offer.api_decline',
           resourceType: 'purchase_offer', resourceId: offer.id,
-          details: { via: 'partner_api', evidence: req.body.evidence || null },
+          orgId: inv.supplierOrgId,
+          details: { via: 'partner_api', evidence: req.body.evidence || null, buyerOrgId: inv.buyerOrgId },
         });
         return res.json({ iouRegistryId: inv.iouRegistryId, decision: 'decline', offerId: offer.id, status: inv.status });
       }
@@ -477,11 +478,14 @@ completionRouter.post('/external/opt-ins', apiKeyAuth, requireScope('invoices:wr
       action: 'opt_in.api',
       resourceType: 'invoice',
       resourceId: inv.id,
+      orgId: inv.supplierOrgId,
       details: {
         decision: req.body.decision,
         evidence: req.body.evidence || null,
         via: 'partner_api',
         offerId: req.body.offerId || null,
+        buyerOrgId: inv.buyerOrgId,
+        apiClientOrgId: callerOrg,
       },
     });
     const [updated] = await db.select().from(s.invoices).where(eq(s.invoices.id, inv.id)).limit(1);
@@ -562,7 +566,8 @@ completionRouter.post('/external/offers/:offerId/respond', apiKeyAuth, requireSc
       await writeAudit({
         actorId: actor.id, actorEmail: actor.email, action: 'offer.api_decline',
         resourceType: 'purchase_offer', resourceId: offer.id,
-        details: { via: 'partner_api', reason: req.body.declineReason || null },
+        orgId: inv.supplierOrgId,
+        details: { via: 'partner_api', reason: req.body.declineReason || null, buyerOrgId: inv.buyerOrgId },
       });
       return res.json({
         offerId: offer.id,
@@ -589,31 +594,66 @@ completionRouter.post('/external/offers/:offerId/respond', apiKeyAuth, requireSc
       updatedAt: new Date(),
     }).where(eq(s.invoices.id, inv.id));
 
-    const { createAssignment } = await import('../services/core.js');
+    const programmes = await db.select().from(s.programmes).where(eq(s.programmes.status, 'active'));
+    const prog = programmes.find((p) => p.buyerOrgId === inv.buyerOrgId)
+      || programmes.find((p) => !p.buyerOrgId);
+    const needBuyerConsent = prog?.requireBuyerSaleConsent !== false;
+
     let assignmentId: string | null = null;
-    try {
-      const asgn = await createAssignment({
+    let consentId: string | null = null;
+    let consentSkipped = false;
+
+    if (needBuyerConsent) {
+      const [consent] = await db.insert(s.assignmentConsents).values({
         invoiceId: inv.id,
-        type: 'negotiated_offer',
-        actorId: actor.id,
-        offerId: offer.id,
-        discountBps: offer.discountRateBps,
+        buyerOrgId: inv.buyerOrgId,
+        spvOrgId: offer.spvOrgId,
+        status: 'pending',
+      }).returning();
+      consentId = consent.id;
+      const { notifyOrgUsers } = await import('../services/notificationService.js');
+      const { templates, emailSubjects } = await import('../services/email.js');
+      const iou = inv.iouRegistryId || inv.id;
+      await notifyOrgUsers(inv.buyerOrgId, {
+        type: 'consent_required',
+        title: `Consent required: ${iou}`,
+        body: 'An authorised signatory must complete OTP-verified sale consent',
+        referenceType: 'consent',
+        referenceId: consent.id,
+        emailHtml: templates.consentRequired(iou, `KES ${Number(offer.purchasePrice).toLocaleString()}`),
+        emailSubject: emailSubjects.consentRequired(iou),
       });
-      assignmentId = asgn.id;
-    } catch (err) {
-      // Commitment-to-pay may still be required — leave as offer_accepted for consent path.
-      console.warn('[external/offers] assignment deferred', err instanceof Error ? err.message : err);
+    } else {
+      consentSkipped = true;
+      const { createAssignment } = await import('../services/core.js');
+      try {
+        const asgn = await createAssignment({
+          invoiceId: inv.id,
+          type: 'negotiated_offer',
+          actorId: actor.id,
+          offerId: offer.id,
+          discountBps: offer.discountRateBps,
+        });
+        assignmentId = asgn.id;
+      } catch (err) {
+        console.warn('[external/offers] assignment deferred after consent skip', err instanceof Error ? err.message : err);
+      }
     }
 
     await writeAudit({
       actorId: actor.id, actorEmail: actor.email, action: 'offer.api_accept',
       resourceType: 'purchase_offer', resourceId: offer.id,
+      orgId: inv.supplierOrgId,
       details: {
         via: 'partner_api',
         purchasePrice: Number(offer.purchasePrice),
         discountRateBps: offer.discountRateBps,
         assignmentId,
+        consentId,
+        consentSkipped,
         evidence: req.body.evidence || null,
+        buyerOrgId: inv.buyerOrgId,
+        apiClientOrgId: callerOrg,
       },
     });
 
@@ -626,6 +666,8 @@ completionRouter.post('/external/offers/:offerId/respond', apiKeyAuth, requireSc
       acceptedPurchasePrice: Number(offer.purchasePrice),
       acceptedDiscountBps: offer.discountRateBps,
       assignmentId,
+      consentId,
+      consentSkipped,
     });
   } catch (e) { next(e); }
 });

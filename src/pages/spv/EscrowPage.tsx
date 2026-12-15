@@ -154,8 +154,8 @@ export default function EscrowPage() {
   return (
     <div className="portal-page animate-fade-in">
       <PageHeader
-        title="Escrow settlement"
-        subtitle="Holds only — amount held, parties, release status. Posted purchase payments and repayments live under Payments (linked by IOU)."
+        title="PSP settlement ops"
+        subtitle="External settlement record — not an IOUX bank account. Holds track what the PSP/bank must release. Posted cash lives under Payments."
       />
 
       <div className="grid gap-2 md:grid-cols-5 mb-3">
@@ -166,7 +166,7 @@ export default function EscrowPage() {
         <button type="button" className="btn-secondary" onClick={() => exportToCsv('ioux-escrow.csv', ['iou', 'type', 'party', 'amount', 'status'], visible.map((l) => [l.iouRegistryId, l.type, l.counterparty, l.amount, l.status]))}>Export CSV</button>
       </div>
       <div className="portal-callout">
-        Escrow legs are tracked here for workflow and reconciliation. No funds move through IOU Exchange; disbursement and collection are executed by the settlement partner.
+        Escrow is an external process (platform ops, licensed PSP, or bank) — IOUX only records the legs for audit. Disbursement and collection are executed by the settlement partner (e.g. SMPLY Pay). Use <strong>Complete purchase payment</strong> on the IOU detail when releasing supplier funds.
       </div>
 
       <section className="portal-section">

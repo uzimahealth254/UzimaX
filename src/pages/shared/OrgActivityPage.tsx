@@ -35,7 +35,7 @@ export default function OrgActivityPage() {
     <div className="portal-page animate-fade-in">
       <PageHeader
         title="Organisation activity"
-        subtitle="Actions in your organisation — sign-ins, offers, payments, and document access. Other organisations are never shown."
+        subtitle="Actions in your organisation — portal clicks, partner API calls (e.g. AfyaX opt-in), payments, and failed outbound webhooks. Other organisations are never shown."
       />
       <input
         className="field-input mb-3 max-w-md"

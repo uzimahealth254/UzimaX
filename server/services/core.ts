@@ -1241,6 +1241,18 @@ export async function applyPaymentUpdate(data: {
     }
   }
 
+  // Outbound lifecycle: payment_updated on every recorded repayment; settled when balance hits 0.
+  // Delivered only when the platform integration has the event enabled + lifecycle URL configured.
+  emitPlatformWebhook(inv.id, 'iou.payment_updated', {
+    amountPaid: data.amountPaid,
+    outstandingBalance: data.outstandingBalance,
+    paymentMethod: data.paymentMethod || null,
+    afyaxReference: data.afyaxReference || null,
+    iouxTransactionId: paymentRow.id,
+    remittanceStatus,
+    source: data.source || 'afyax',
+  });
+
   if (data.outstandingBalance <= 0) {
     await transitionInvoice(inv.id, 'settled', null, 'Fully paid');
     if (asgn) {
@@ -1261,8 +1273,6 @@ export async function applyPaymentUpdate(data: {
       await notifyOrgUsers(asgn.supplierOrgId, settledPayload);
     }
     await notifyOrgUsers(inv.buyerOrgId, settledPayload);
-  } else {
-    // AfyaX does not require outbound payment webhooks — sync is AfyaX → IOUX API only.
   }
 
   return {

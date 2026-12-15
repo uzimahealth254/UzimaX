@@ -1404,12 +1404,6 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
         },
         updatedAt: new Date(),
       }).where(eq(s.invoices.id, offer.invoiceId));
-      const [consent] = await db.insert(s.assignmentConsents).values({
-        invoiceId: offer.invoiceId,
-        buyerOrgId: inv.buyerOrgId,
-        spvOrgId: offer.spvOrgId,
-        status: 'pending',
-      }).returning();
       const iou = inv.iouRegistryId || inv.id;
       await notifyOrgUsers(offer.spvOrgId, {
         type: 'offer_accepted',
@@ -1420,6 +1414,57 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
         emailHtml: templates.offerAccepted(iou),
         emailSubject: emailSubjects.offerAccepted(iou),
       });
+
+      // Agenda #11 — programme can skip buyer sale consent when AfyaX already holds commitment.
+      const programmes = await db.select().from(s.programmes).where(eq(s.programmes.status, 'active'));
+      const prog = programmes.find((p) => p.buyerOrgId === inv.buyerOrgId)
+        || programmes.find((p) => !p.buyerOrgId);
+      const needBuyerConsent = prog?.requireBuyerSaleConsent !== false;
+
+      if (!needBuyerConsent) {
+        const { createAssignment } = await import('../services/core.js');
+        let assignment = null as Awaited<ReturnType<typeof createAssignment>> | null;
+        try {
+          assignment = await createAssignment({
+            invoiceId: offer.invoiceId,
+            type: 'negotiated_offer',
+            actorId: req.user!.userId,
+            offerId: offer.id,
+            discountBps: offer.discountRateBps,
+          });
+        } catch (err) {
+          console.warn('[offers/respond] assignment deferred after consent skip', err instanceof Error ? err.message : err);
+        }
+        await writeAudit({
+          actorId: req.user!.userId,
+          actorEmail: req.user!.email,
+          action: 'consent.skipped_by_programme',
+          resourceType: 'invoice',
+          resourceId: offer.invoiceId,
+          orgId: inv.buyerOrgId,
+          details: {
+            programmeId: prog?.id || null,
+            requireBuyerSaleConsent: false,
+            offerId: offer.id,
+            assignmentId: assignment?.id || null,
+          },
+        });
+        return res.json({
+          offer: { ...offer, status: 'accepted', purchasePrice: String(offerPrice), faceValue: String(offerFace) },
+          consent: null,
+          consentSkipped: true,
+          assignmentId: assignment?.id || null,
+          acceptedPurchasePrice: offerPrice,
+          acceptedDiscountBps: offer.discountRateBps,
+        });
+      }
+
+      const [consent] = await db.insert(s.assignmentConsents).values({
+        invoiceId: offer.invoiceId,
+        buyerOrgId: inv.buyerOrgId,
+        spvOrgId: offer.spvOrgId,
+        status: 'pending',
+      }).returning();
       await notifyOrgUsers(inv.buyerOrgId, {
         type: 'consent_required',
         title: `Consent required: ${iou}`,
@@ -1432,6 +1477,7 @@ apiRouter.post('/offers/:id/respond', authenticate, authorize('supplier', 'admin
       return res.json({
         offer: { ...offer, status: 'accepted', purchasePrice: String(offerPrice), faceValue: String(offerFace) },
         consent,
+        consentSkipped: false,
         acceptedPurchasePrice: offerPrice,
         acceptedDiscountBps: offer.discountRateBps,
       });
@@ -2284,6 +2330,7 @@ apiRouter.post('/programmes', authenticate, authorize('admin'), validate(z.objec
   discountBandMinBps: z.number().int().optional(),
   discountBandMaxBps: z.number().int().optional(),
   buyerVerificationRule: z.enum(['required', 'waive_with_commitment', 'waived_if_commitment', 'waive_for_source', 'waived_for_partner', 'waived']).optional(),
+  requireBuyerSaleConsent: z.boolean().optional(),
   effectiveFrom: z.string().optional().nullable(),
   expiresAt: z.string().optional().nullable(),
 })), async (req, res, next) => {
@@ -2297,6 +2344,7 @@ apiRouter.post('/programmes', authenticate, authorize('admin'), validate(z.objec
       discountBandMinBps: req.body.discountBandMinBps ?? 300,
       discountBandMaxBps: req.body.discountBandMaxBps ?? 900,
       buyerVerificationRule: req.body.buyerVerificationRule || 'required',
+      requireBuyerSaleConsent: req.body.requireBuyerSaleConsent ?? true,
       effectiveFrom: req.body.effectiveFrom || null,
       expiresAt: req.body.expiresAt || null,
       status: 'active',
@@ -2313,6 +2361,7 @@ apiRouter.patch('/programmes/:id', authenticate, authorize('admin'), validate(z.
   discountBandMinBps: z.number().int().optional(),
   discountBandMaxBps: z.number().int().optional(),
   buyerVerificationRule: z.enum(['required', 'waive_with_commitment', 'waived_if_commitment', 'waive_for_source', 'waived_for_partner', 'waived']).optional(),
+  requireBuyerSaleConsent: z.boolean().optional(),
   effectiveFrom: z.string().optional().nullable(),
   expiresAt: z.string().optional().nullable(),
   status: z.enum(['active', 'paused', 'closed']).optional(),

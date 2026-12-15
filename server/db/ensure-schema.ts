@@ -10,6 +10,7 @@ const FILES = [
   '0004_instrument_documents.sql',
   '0005_phase_completion.sql',
   '0006_readiness.sql',
+  '0007_buyer_sale_consent.sql',
 ];
 
 /**
