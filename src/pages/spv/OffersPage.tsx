@@ -69,23 +69,29 @@ export default function OffersPage() {
 
   const submitOffer = async (invoiceId: string) => {
     const rate = parseFloat(discountRate);
-    await makeOffer({
-      invoiceId,
-      discountRate: rate,
-      discountRateBps: discountBps,
-    }, actor);
+    const payload: { invoiceId: string; discountRate?: number; discountRateBps?: number } = { invoiceId };
+    if (Number.isFinite(discountBps) && discountBps > 0) payload.discountRateBps = discountBps;
+    else if (Number.isFinite(rate) && rate > 0) payload.discountRate = rate;
+    await makeOffer(payload, actor);
   };
 
   const handleMakeOffer = async () => {
     if (!selectedInvoice) return;
+    const rate = parseFloat(discountRate);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      toast.error('Enter a valid discount rate (e.g. 5 for 5%)');
+      return;
+    }
     setLoading(true);
     try {
       await submitOffer(selectedInvoice.id);
-      toast.success('Offer submitted');
+      toast.success('Offer submitted — supplier will see it in Opt-in & offers');
       setSelectedInvoice(null);
       setAgreed(false);
     } catch (e: any) {
-      toast.error(e.response?.data?.message || e.message || 'Offer failed');
+      const msg = e.response?.data?.message || e.message || 'Offer failed';
+      const code = e.response?.data?.error;
+      toast.error(code ? `${msg}` : msg);
     } finally {
       setLoading(false);
     }

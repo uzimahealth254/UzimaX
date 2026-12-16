@@ -42,6 +42,9 @@ Source: `docs/AfyaX_IOUX_Follow_Up_System_Review_Findings.pdf` + David emails (2
 | #11 Configurable buyer approval | Done — `requireBuyerSaleConsent` on programmes |
 | #12 Escrow vs SPV | Done framing — nav **PSP settlement**; cash still via PSP |
 | SMPLY funded E2E / lifecycle URLs / live OTP | Still needs Sule |
+| N2 SPV offer submit | Done — 15 Dec 2026 (null discount payload + band errors + inbox enrichment) |
+
+Formal confirmation pack: `docs/exports/IOUX-System-Review-Response.pdf`.
 
 See `docs/MEETING_READINESS_SULE.md`.
 

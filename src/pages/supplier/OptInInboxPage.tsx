@@ -40,7 +40,10 @@ export default function OptInInboxPage() {
   const pending = mine.filter(o => o.status === 'pending');
   const history = mine.filter(o => o.status !== 'pending');
   const pendingOffers = offers.filter(
-    (o) => o.supplierId === user?.organisationId && o.status === 'pending',
+    (o) => o.status === 'pending' && (
+      o.supplierId === user?.organisationId
+      || o.supplierOrgId === user?.organisationId
+    ),
   );
   const [offerModal, setOfferModal] = useState<{ offerId: string; accept: boolean } | null>(null);
   const [offerOtp, setOfferOtp] = useState('');

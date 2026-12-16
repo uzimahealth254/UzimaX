@@ -75,15 +75,19 @@ export default function IOUDetailPage() {
   const canRequestConsent = inv.status === 'offer_accepted' && !consent;
 
   const handleMakeOffer = async () => {
+    const rate = parseFloat(discountRate);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      toast.error('Enter a valid discount rate (e.g. 5 for 5%)');
+      return;
+    }
     setOfferBusy(true);
     try {
-      const rate = parseFloat(discountRate);
       await makeOffer({
         invoiceId: inv.id,
         discountRate: rate,
         discountRateBps: Math.round(rate * 100),
       }, actor);
-      toast.success('Offer recorded');
+      toast.success('Offer recorded — supplier Opt-in & offers inbox');
       setAgreed(false);
     } catch (e: any) {
       toast.error(e.response?.data?.message || e.message || 'Offer failed');

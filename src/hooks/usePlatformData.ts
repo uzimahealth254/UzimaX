@@ -287,11 +287,13 @@ export function usePlatformData() {
   }, [qc]);
 
   const makeOffer = useCallback(async (offer: any) => {
-    const { data } = await api.post('/offers', {
-      invoiceId: offer.invoiceId,
-      discountRate: offer.discountRate,
-      discountRateBps: offer.discountRateBps,
-    });
+    const body: Record<string, unknown> = { invoiceId: offer.invoiceId };
+    const rate = Number(offer.discountRate);
+    const bps = Number(offer.discountRateBps);
+    // Never send NaN/null — JSON null fails zod .optional() and caused SPV "Offer failed"
+    if (Number.isFinite(bps) && bps > 0) body.discountRateBps = Math.round(bps);
+    else if (Number.isFinite(rate) && rate > 0) body.discountRate = rate;
+    const { data } = await api.post('/offers', body);
     invalidateKeys('offers', 'invoices', 'notifications', 'audit');
     return data;
   }, [qc]);
@@ -386,16 +388,19 @@ export function usePlatformData() {
     invoices,
     offers: (offersQ.data || []).map((o: any) => {
       const inv = invoices.find((i: any) => i.id === o.invoiceId);
+      const supplierOrgId = o.supplierOrgId || inv?.supplierId || inv?.supplierOrgId || null;
       return {
         ...o,
-        discountRate: (o.discountRateBps || 0) / 100,
-        offerPrice: Number(o.purchasePrice),
+        discountRate: o.discountRate != null ? Number(o.discountRate) : (o.discountRateBps || 0) / 100,
+        offerPrice: o.offerPrice != null ? Number(o.offerPrice) : Number(o.purchasePrice),
         faceValue: Number(o.faceValue),
-        supplierId: inv?.supplierId || inv?.supplierOrgId || o.supplierOrgId,
-        supplierName: inv?.supplierName || orgMap[o.supplierOrgId] || orgMap[inv?.supplierOrgId] || '',
-        buyerId: inv?.buyerId || inv?.buyerOrgId,
-        buyerName: inv?.buyerName || orgMap[inv?.buyerOrgId] || '',
-        iouRegistryId: inv?.iouRegistryId || '',
+        supplierId: supplierOrgId,
+        supplierOrgId,
+        supplierName: o.supplierName || inv?.supplierName || orgMap[supplierOrgId || ''] || '',
+        buyerId: o.buyerOrgId || inv?.buyerId || inv?.buyerOrgId,
+        buyerName: o.buyerName || inv?.buyerName || orgMap[inv?.buyerOrgId] || '',
+        spvName: o.spvName || orgMap[o.spvOrgId] || '',
+        iouRegistryId: o.iouRegistryId || inv?.iouRegistryId || '',
         tenor: o.tenorDays || 90,
       };
     }),

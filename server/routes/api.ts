@@ -1285,27 +1285,74 @@ apiRouter.get('/assignments', authenticate, authorize('buyer', 'supplier', 'spv'
 apiRouter.get('/offers', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), async (req, res, next) => {
   try {
     const role = req.user!.role;
-    if (role === 'admin' || role === 'spv') {
-      return res.json({ data: await db.select().from(s.purchaseOffers) });
+    let rows = await db.select().from(s.purchaseOffers);
+    if (role !== 'admin' && role !== 'spv') {
+      const orgId = req.user!.orgId!;
+      const invs = await db.select().from(s.invoices).where(
+        role === 'buyer' ? eq(s.invoices.buyerOrgId, orgId) : eq(s.invoices.supplierOrgId, orgId),
+      );
+      const ids = new Set(invs.map((i) => i.id));
+      rows = rows.filter((o) => ids.has(o.invoiceId));
     }
-    const orgId = req.user!.orgId!;
-    const invs = await db.select().from(s.invoices).where(
-      role === 'buyer' ? eq(s.invoices.buyerOrgId, orgId) : eq(s.invoices.supplierOrgId, orgId),
-    );
-    const ids = new Set(invs.map((i) => i.id));
-    const rows = (await db.select().from(s.purchaseOffers)).filter((o) => ids.has(o.invoiceId));
-    res.json({ data: rows });
+
+    const invIds = [...new Set(rows.map((o) => o.invoiceId))];
+    const orgIds = [...new Set(rows.map((o) => o.spvOrgId).filter(Boolean))] as string[];
+    const invs = invIds.length
+      ? await db.select().from(s.invoices).where(inArray(s.invoices.id, invIds))
+      : [];
+    for (const inv of invs) {
+      if (inv.supplierOrgId) orgIds.push(inv.supplierOrgId);
+      if (inv.buyerOrgId) orgIds.push(inv.buyerOrgId);
+    }
+    const orgs = orgIds.length
+      ? await db.select().from(s.organisations).where(inArray(s.organisations.id, [...new Set(orgIds)]))
+      : [];
+    const invById = new Map(invs.map((i) => [i.id, i]));
+    const orgById = new Map(orgs.map((o) => [o.id, o]));
+
+    // Enrich so supplier Opt-in inbox does not depend on a client-side invoice join.
+    res.json({
+      data: rows.map((o) => {
+        const inv = invById.get(o.invoiceId);
+        const spv = orgById.get(o.spvOrgId);
+        const supplier = inv ? orgById.get(inv.supplierOrgId) : undefined;
+        const buyer = inv ? orgById.get(inv.buyerOrgId) : undefined;
+        return {
+          ...o,
+          supplierOrgId: inv?.supplierOrgId || null,
+          buyerOrgId: inv?.buyerOrgId || null,
+          iouRegistryId: inv?.iouRegistryId || null,
+          supplierName: supplier?.name || null,
+          buyerName: buyer?.name || null,
+          spvName: spv?.name || null,
+          discountRate: (o.discountRateBps || 0) / 100,
+          offerPrice: Number(o.purchasePrice),
+        };
+      }),
+    });
   } catch (e) { next(e); }
 });
 
 apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.object({
   invoiceId: z.string().uuid(),
-  discountRateBps: z.number().int().positive().optional(),
-  discountRate: z.number().positive().optional(),
+  // nullish: JSON.stringify(NaN) becomes null from the portal — treat as "use formula"
+  discountRateBps: z.number().int().positive().nullish(),
+  discountRate: z.number().positive().nullish(),
 })), async (req, res, next) => {
   try {
     const [inv] = await db.select().from(s.invoices).where(eq(s.invoices.id, req.body.invoiceId)).limit(1);
     if (!inv) throw new AppError(404, 'not_found', 'Invoice not found');
+
+    const blocked = new Set(['pending_settlement', 'disbursed', 'settled', 'cancelled', 'rejected', 'expired']);
+    if (blocked.has(inv.status)) {
+      throw new AppError(
+        400,
+        'offer_not_allowed',
+        `Cannot make an offer on IOU ${inv.iouRegistryId || inv.id} while status is ${inv.status}`,
+        { status: inv.status, iouRegistryId: inv.iouRegistryId },
+      );
+    }
+
     // Multi-SPV (finding 2.5): use the caller's SPV org when available.
     let spvOrgId = req.user!.orgId;
     if (req.user!.role === 'admin' || !spvOrgId) {
@@ -1314,16 +1361,41 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
     }
     if (!spvOrgId) throw new AppError(500, 'config_error', 'SPV organisation not configured');
     const face = Number(inv.listedAmount ?? inv.faceValue);
+    if (!Number.isFinite(face) || face <= 0) {
+      throw new AppError(400, 'invalid_face', 'IOU face/listed amount is missing or zero — cannot price an offer');
+    }
     const tenor = computeTenorDays(inv.issueDate, inv.dueDate);
-    const bps = req.body.discountRateBps ?? Math.round((req.body.discountRate || priceReceivable({ faceValue: face, tenorDays: tenor }).recommendedDiscount) * 100);
+    const recommended = priceReceivable({ faceValue: face, tenorDays: tenor }).recommendedDiscount;
+    const rawRate = req.body.discountRate;
+    const rawBps = req.body.discountRateBps;
+    const bps = rawBps != null
+      ? Number(rawBps)
+      : Math.round((rawRate != null ? Number(rawRate) : recommended) * 100);
+    if (!Number.isFinite(bps) || bps <= 0) {
+      throw new AppError(400, 'invalid_discount', 'Discount rate must be a positive number (e.g. 5 for 5%)');
+    }
     const { assertProgrammeAllows } = await import('../services/programme.js');
-    await assertProgrammeAllows({
-      buyerOrgId: inv.buyerOrgId,
-      faceValue: face,
-      issueDate: inv.issueDate,
-      dueDate: inv.dueDate,
-      discountRateBps: bps,
-    });
+    try {
+      await assertProgrammeAllows({
+        buyerOrgId: inv.buyerOrgId,
+        faceValue: face,
+        issueDate: inv.issueDate,
+        dueDate: inv.dueDate,
+        discountRateBps: bps,
+      });
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'programme_discount' && err.details) {
+        const min = Number((err.details as any).min || 0);
+        const max = Number((err.details as any).max || 0);
+        throw new AppError(
+          400,
+          'programme_discount',
+          `Discount ${(bps / 100).toFixed(2)}% is outside the programme band ${(min / 100).toFixed(2)}%–${(max / 100).toFixed(2)}%. Adjust the rate and retry.`,
+          { ...err.details, discountRateBps: bps, iouRegistryId: inv.iouRegistryId },
+        );
+      }
+      throw err;
+    }
     const { assertOrgsKycVerified } = await import('../services/kyc.js');
     await assertOrgsKycVerified([inv.buyerOrgId, inv.supplierOrgId, spvOrgId]);
     const purchasePrice = Math.round(face * (1 - bps / 10000));
@@ -1337,7 +1409,10 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
       status: 'pending',
       expiresAt: new Date(Date.now() + 7 * 86400000),
     }).returning();
-    await db.update(s.invoices).set({ status: 'offer_received', updatedAt: new Date() }).where(eq(s.invoices.id, inv.id));
+    // Only flip to offer_received when still open for bidding / listing.
+    if (['listed', 'verified', 'awaiting_opt_in', 'awaiting_buyer_verification', 'offer_received'].includes(inv.status)) {
+      await db.update(s.invoices).set({ status: 'offer_received', updatedAt: new Date() }).where(eq(s.invoices.id, inv.id));
+    }
     await writeAudit({
       actorId: req.user!.userId,
       actorEmail: req.user!.email,
@@ -1345,7 +1420,7 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
       resourceType: 'purchase_offer',
       resourceId: offer.id,
       orgId: req.user!.orgId,
-      details: { invoiceId: inv.id, discountRateBps: bps, purchasePrice },
+      details: { invoiceId: inv.id, discountRateBps: bps, purchasePrice, iouRegistryId: inv.iouRegistryId },
       ipAddress: req.ip,
     });
     const iou = inv.iouRegistryId || inv.id;
@@ -1359,7 +1434,13 @@ apiRouter.post('/offers', authenticate, authorize('spv', 'admin'), validate(z.ob
       emailHtml: templates.offerReceived(iou, discountPct, `KES ${purchasePrice.toLocaleString()}`),
       emailSubject: emailSubjects.offerReceived(iou),
     });
-    res.status(201).json(offer);
+    res.status(201).json({
+      ...offer,
+      supplierOrgId: inv.supplierOrgId,
+      iouRegistryId: inv.iouRegistryId,
+      discountRate: bps / 100,
+      offerPrice: purchasePrice,
+    });
   } catch (e) { next(e); }
 });
 
@@ -1876,6 +1957,67 @@ apiRouter.get('/wallets/me/deposits/paybill', authenticate, authorize('buyer', '
     if (!req.user!.orgId) throw new AppError(400, 'no_org', 'User has no organisation');
     const { getPaybillDepositInstructions } = await import('../services/simplyPay.js');
     res.json(await getPaybillDepositInstructions(req.user!.orgId));
+  } catch (e) { next(e); }
+});
+
+/** Live SMPLY → M-Pesa phone withdrawal (pending until OTP). */
+apiRouter.post('/wallets/me/withdrawals', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), validate(z.object({
+  phoneNumber: z.string().min(9).max(20),
+  amount: z.number().positive().max(50_000_000),
+  feePaidBy: z.enum(['recipient', 'sender']).optional(),
+})), async (req, res, next) => {
+  try {
+    if (!req.user!.orgId) throw new AppError(400, 'no_org', 'User has no organisation');
+    const { initiateMpesaWithdrawal } = await import('../services/simplyPay.js');
+    const result = await initiateMpesaWithdrawal({
+      orgId: req.user!.orgId,
+      phoneNumber: req.body.phoneNumber,
+      amount: req.body.amount,
+      feePaidBy: req.body.feePaidBy,
+    });
+    await writeAudit({
+      actorId: req.user!.userId,
+      action: 'wallet.mpesa_withdraw_init',
+      resourceType: 'organisation',
+      resourceId: req.user!.orgId,
+      details: {
+        amount: req.body.amount,
+        withdrawalId: result.id,
+        feeAmount: result.feeAmount,
+        netAmount: result.netAmount,
+        destination: result.destinationDescription,
+      },
+    });
+    res.status(201).json(result);
+  } catch (e) { next(e); }
+});
+
+/** Confirm SMPLY withdrawal with emailed OTP. */
+apiRouter.post('/wallets/me/withdrawals/:withdrawalId/confirm-otp', authenticate, authorize('buyer', 'supplier', 'spv', 'admin'), validate(z.object({
+  code: z.string().min(4).max(12),
+})), async (req, res, next) => {
+  try {
+    if (!req.user!.orgId) throw new AppError(400, 'no_org', 'User has no organisation');
+    const { confirmMpesaWithdrawal } = await import('../services/simplyPay.js');
+    const result = await confirmMpesaWithdrawal({
+      orgId: req.user!.orgId,
+      withdrawalId: req.params.withdrawalId,
+      code: req.body.code,
+    });
+    await writeAudit({
+      actorId: req.user!.userId,
+      action: 'wallet.mpesa_withdraw_confirm',
+      resourceType: 'organisation',
+      resourceId: req.user!.orgId,
+      details: {
+        withdrawalId: result.id,
+        status: result.status,
+        amount: result.amount,
+        netAmount: result.netAmount,
+        feeAmount: result.feeAmount,
+      },
+    });
+    res.json(result);
   } catch (e) { next(e); }
 });
 
@@ -3280,11 +3422,46 @@ apiRouter.put('/settlement/automation', authenticate, authorize('admin'), valida
 
 apiRouter.post('/settlement/link-wallet/:orgId', authenticate, authorize('admin', 'spv'), async (req, res, next) => {
   try {
-    const { ensurePspWallet } = await import('../services/simplyPay.js');
+    const { ensurePspWallet, relinkPspWalletWithEmail } = await import('../services/simplyPay.js');
     const [org] = await db.select().from(s.organisations).where(eq(s.organisations.id, req.params.orgId)).limit(1);
     if (!org) throw new AppError(404, 'not_found', 'Organisation not found');
-    const linked = await ensurePspWallet(org.id, { orgName: org.name, externalRef: org.uzimaPartyId });
-    res.json(linked);
+
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const forceRelink = Boolean(req.body?.forceRelink);
+
+    if (forceRelink && email) {
+      const result = await relinkPspWalletWithEmail({
+        orgId: org.id,
+        email,
+        orgName: org.name,
+      });
+      await writeAudit({
+        actorId: req.user!.userId,
+        action: 'settlement.wallet_relink',
+        resourceType: 'organisation',
+        resourceId: org.id,
+        details: {
+          email,
+          pspWalletId: result.linked.pspWalletId,
+          migrated: result.migrated,
+        },
+      });
+      return res.json(result);
+    }
+
+    if (email) {
+      const meta = (typeof org.metadata === 'object' && org.metadata) ? { ...org.metadata } : {};
+      meta.email = email;
+      meta.smplyEmail = email;
+      await db.update(s.organisations).set({ metadata: meta, updatedAt: new Date() }).where(eq(s.organisations.id, org.id));
+    }
+
+    const linked = await ensurePspWallet(org.id, {
+      orgName: org.name,
+      externalRef: org.uzimaPartyId,
+      email: email || undefined,
+    });
+    res.json({ linked, emailUsed: email || null, migrated: null });
   } catch (e) { next(e); }
 });
 

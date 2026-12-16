@@ -19,7 +19,9 @@ export default function SupplierDashboard() {
   const myInvoices = invoices.filter(inv => inv.supplierId === user?.organisationId);
   const totalListed = myInvoices.filter(inv => inv.status !== 'draft').length;
   const totalValue = myInvoices.reduce((sum, inv) => sum + inv.amount, 0);
-  const pendingOffers = offers.filter(o => o.supplierId === user?.organisationId && o.status === 'pending');
+  const pendingOffers = offers.filter((o) => o.status === 'pending' && (
+    o.supplierId === user?.organisationId || o.supplierOrgId === user?.organisationId
+  ));
   const pendingOptIns = optIns.filter(o => o.supplierId === user?.organisationId && o.status === 'pending');
   const inFinancing = myInvoices.filter(inv => ['assigned', 'disbursed', 'packaged'].includes(inv.status));
   const recentInvoices = myInvoices.slice(0, 6);

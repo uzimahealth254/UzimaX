@@ -23,7 +23,8 @@
 2. AfyaX lifecycle webhook URLs (sandbox + prod) so `iou.payment_updated` / settled actually land  
 3. Outbound API key / signature confirm for purchase webhook  
 4. Live OTP email/SMS proof on production (demo OTP is local/dev only)  
-5. Reproduce any SPV “offer submit error” with IOU id + API error code  
+5. ~~SPV offer submit error~~ — **Fixed 15 Dec**: null/NaN discount payload, human programme-band errors (e.g. 3.50%–6.50%), enriched offers for supplier Opt-in inbox  
+
 
 ## Demo script for the call
 

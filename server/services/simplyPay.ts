@@ -183,10 +183,15 @@ async function resolveOrgContact(orgId: string, orgName?: string): Promise<{
   const [org] = await db.select().from(s.organisations).where(eq(s.organisations.id, orgId)).limit(1);
   const [user] = await db.select().from(s.users).where(eq(s.users.orgId, orgId)).limit(1);
   const party = org?.uzimaPartyId || orgId.slice(0, 8);
-  const email = user?.email
-    || (typeof org?.metadata === 'object' && org?.metadata && typeof (org.metadata as { email?: string }).email === 'string'
-      ? (org.metadata as { email: string }).email
-      : `smply+${party.toLowerCase()}@partners.ioux.africa`);
+  const meta = (typeof org?.metadata === 'object' && org?.metadata) ? org.metadata as {
+    email?: string;
+    smplyEmail?: string;
+  } : {};
+  // Prefer explicit SMPLY/ops contact on the org — OTP emails go to the SMPLY account owner email.
+  const email = (typeof meta.smplyEmail === 'string' && meta.smplyEmail.includes('@') && meta.smplyEmail)
+    || (typeof meta.email === 'string' && meta.email.includes('@') && meta.email)
+    || user?.email
+    || `smply+${party.toLowerCase()}@partners.ioux.africa`;
   return {
     email,
     businessName: orgName || org?.name || `IOUX ${party}`,
@@ -199,6 +204,8 @@ export async function ensurePspWallet(orgId: string, opts?: {
   orgName?: string;
   externalRef?: string;
   email?: string;
+  /** Create a new SMPLY account even if already linked (e.g. dead inbox → real email). */
+  forceRelink?: boolean;
 }): Promise<EnsureWalletResult> {
   let [wallet] = await db.select().from(s.wallets).where(eq(s.wallets.orgId, orgId)).limit(1);
   if (!wallet) {
@@ -216,7 +223,12 @@ export async function ensurePspWallet(orgId: string, opts?: {
     };
   }
 
-  if (wallet.pspWalletId && wallet.pspStatus === 'linked' && accountCredsFromWallet(wallet)) {
+  if (
+    !opts?.forceRelink
+    && wallet.pspWalletId
+    && wallet.pspStatus === 'linked'
+    && accountCredsFromWallet(wallet)
+  ) {
     return {
       provider: 'simplypay',
       walletId: wallet.id,
@@ -283,6 +295,90 @@ export async function ensurePspWallet(orgId: string, opts?: {
     status: pspWalletId ? 'linked' : 'error',
     simulated: false,
   };
+}
+
+/**
+ * Replace a linked SMPLY account whose OTP email is dead/wrong.
+ * Creates a new partner account with `email`, migrates KES balance, then updates IOUX wallet row.
+ */
+export async function relinkPspWalletWithEmail(opts: {
+  orgId: string;
+  email: string;
+  orgName?: string;
+}): Promise<{
+  linked: EnsureWalletResult;
+  emailUsed: string;
+  migrated: { amount: number; from: string; to: string; ok: boolean; error?: string } | null;
+}> {
+  const email = opts.email.trim().toLowerCase();
+  if (!email.includes('@')) {
+    throw new AppError(400, 'invalid_email', 'A real inbox email is required for SMPLY OTP delivery');
+  }
+
+  let [wallet] = await db.select().from(s.wallets).where(eq(s.wallets.orgId, opts.orgId)).limit(1);
+  if (!wallet) {
+    [wallet] = await db.insert(s.wallets).values({ orgId: opts.orgId, balance: '0' }).returning();
+  }
+
+  const oldCreds = accountCredsFromWallet(wallet);
+  const oldPspWalletId = wallet.pspWalletId;
+  let oldBalance = 0;
+  if (oldCreds && oldPspWalletId && wallet.pspStatus === 'linked') {
+    try {
+      const bal = await getWalletBalance(opts.orgId);
+      oldBalance = bal.simulated ? 0 : bal.balance;
+    } catch {
+      oldBalance = 0;
+    }
+  }
+
+  // Persist preferred OTP inbox on the organisation.
+  const [org] = await db.select().from(s.organisations).where(eq(s.organisations.id, opts.orgId)).limit(1);
+  if (org) {
+    const meta = (typeof org.metadata === 'object' && org.metadata) ? { ...org.metadata } : {};
+    meta.email = email;
+    meta.smplyEmail = email;
+    await db.update(s.organisations).set({ metadata: meta, updatedAt: new Date() }).where(eq(s.organisations.id, org.id));
+  }
+
+  const linked = await ensurePspWallet(opts.orgId, {
+    orgName: opts.orgName || org?.name,
+    email,
+    forceRelink: true,
+  });
+
+  let migrated: { amount: number; from: string; to: string; ok: boolean; error?: string } | null = null;
+  if (
+    oldCreds
+    && oldPspWalletId
+    && linked.pspWalletId
+    && oldPspWalletId !== linked.pspWalletId
+    && oldBalance > 0
+  ) {
+    const amountStr = String(Math.round(oldBalance * 100) / 100);
+    const pathAndQuery = `/api/v1/wallets/${encodeURIComponent(oldPspWalletId)}/transfers`;
+    const { ok, status, data, raw } = await simplyFetch<{ message?: string }>(
+      'POST',
+      pathAndQuery,
+      oldCreds,
+      {
+        destination_wallet_id: linked.pspWalletId,
+        currency: 'KES',
+        amount: amountStr,
+        reference: `relink-${Date.now()}`.slice(0, 255),
+        description: 'Migrate balance after SMPLY account email relink',
+      },
+    );
+    migrated = {
+      amount: oldBalance,
+      from: oldPspWalletId,
+      to: linked.pspWalletId,
+      ok,
+      error: ok ? undefined : `transfer ${status}: ${data.message || raw.slice(0, 200)}`,
+    };
+  }
+
+  return { linked, emailUsed: email, migrated };
 }
 
 export type TransferResult = {
@@ -615,6 +711,129 @@ export async function getStkDepositStatus(opts: {
     throw new AppError(502, 'simplypay_stk_status_failed', `STK status failed (${status}): ${data.message || raw.slice(0, 200)}`);
   }
   return { simulated: false, id: String(data.id || opts.depositId), status: String(data.status || 'pending'), raw: data };
+}
+
+export type MpesaWithdrawalView = {
+  simulated: boolean;
+  id: string;
+  status: string;
+  amount: string;
+  feeAmount: string;
+  netAmount: string;
+  destinationDescription: string;
+  phoneNumber: string;
+  pspWalletId: string | null;
+  /** OTP is emailed to the SMPLY account owner — not returned by the API. */
+  otpHint: string;
+  raw?: unknown;
+};
+
+async function requireLiveWalletCreds(orgId: string): Promise<{
+  pspWalletId: string;
+  creds: Creds;
+}> {
+  const ensured = await ensurePspWallet(orgId);
+  if (!simplyPayConfigured() || ensured.simulated || !ensured.pspWalletId) {
+    throw new AppError(400, 'psp_wallet_not_linked', 'Link this organisation to SMPLY Pay before live withdrawals');
+  }
+  const [wallet] = await db.select().from(s.wallets).where(eq(s.wallets.orgId, orgId)).limit(1);
+  const creds = wallet ? accountCredsFromWallet(wallet) : null;
+  if (!creds) {
+    throw new AppError(400, 'psp_creds_missing', 'Org is missing SMPLY account API credentials — re-link wallet');
+  }
+  return { pspWalletId: ensured.pspWalletId, creds };
+}
+
+/** Initiate KES → M-Pesa phone withdrawal (pending until OTP confirm). */
+export async function initiateMpesaWithdrawal(opts: {
+  orgId: string;
+  phoneNumber: string;
+  amount: number;
+  feePaidBy?: 'recipient' | 'sender';
+}): Promise<MpesaWithdrawalView> {
+  const { pspWalletId, creds } = await requireLiveWalletCreds(opts.orgId);
+  const phone = opts.phoneNumber.replace(/\s+/g, '');
+  const amountStr = String(Math.round(opts.amount * 100) / 100);
+  const pathAndQuery = `/api/v1/wallets/${encodeURIComponent(pspWalletId)}/withdrawals`;
+  const body: Record<string, unknown> = {
+    amount: amountStr,
+    destination_type: 'phone',
+    phone_number: phone,
+  };
+  if (opts.feePaidBy) body.fee_paid_by = opts.feePaidBy;
+
+  const { ok, status, data, raw } = await simplyFetch<{
+    id?: string;
+    status?: string;
+    amount?: string;
+    fee_amount?: string;
+    net_amount?: string;
+    destination_description?: string;
+    message?: string;
+  }>('POST', pathAndQuery, creds, body);
+
+  if (!ok) {
+    throw new AppError(
+      502,
+      'simplypay_withdraw_failed',
+      `SMPLY withdrawal failed (${status}): ${data.message || raw.slice(0, 240)}`,
+    );
+  }
+
+  return {
+    simulated: false,
+    id: String(data.id || ''),
+    status: String(data.status || 'pending'),
+    amount: String(data.amount || amountStr),
+    feeAmount: String(data.fee_amount || '0'),
+    netAmount: String(data.net_amount || '0'),
+    destinationDescription: String(data.destination_description || `phone ${phone}`),
+    phoneNumber: phone,
+    pspWalletId,
+    otpHint: 'Check the email on the SMPLY wallet account for the one-time code, then confirm in IOUX.',
+    raw: data,
+  };
+}
+
+/** Confirm pending withdrawal with emailed OTP — settles or fails in one call. */
+export async function confirmMpesaWithdrawal(opts: {
+  orgId: string;
+  withdrawalId: string;
+  code: string;
+}): Promise<MpesaWithdrawalView> {
+  const { pspWalletId, creds } = await requireLiveWalletCreds(opts.orgId);
+  const pathAndQuery = `/api/v1/withdrawals/${encodeURIComponent(opts.withdrawalId)}/confirm-otp`;
+  const { ok, status, data, raw } = await simplyFetch<{
+    id?: string;
+    status?: string;
+    amount?: string;
+    fee_amount?: string;
+    net_amount?: string;
+    destination_description?: string;
+    message?: string;
+  }>('POST', pathAndQuery, creds, { code: opts.code.trim() });
+
+  if (!ok) {
+    throw new AppError(
+      502,
+      'simplypay_withdraw_confirm_failed',
+      `SMPLY withdrawal confirm failed (${status}): ${data.message || raw.slice(0, 240)}`,
+    );
+  }
+
+  return {
+    simulated: false,
+    id: String(data.id || opts.withdrawalId),
+    status: String(data.status || 'unknown'),
+    amount: String(data.amount || '0'),
+    feeAmount: String(data.fee_amount || '0'),
+    netAmount: String(data.net_amount || '0'),
+    destinationDescription: String(data.destination_description || ''),
+    phoneNumber: '',
+    pspWalletId,
+    otpHint: '',
+    raw: data,
+  };
 }
 
 /** Paybill instructions for a wallet (unique account number per wallet). */
